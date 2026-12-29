@@ -158,7 +158,7 @@ final class LoginBrowser: NSObject, ObservableObject, WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
-                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+                 decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
         let trusted = navigationAction.targetFrame?.isMainFrame == true &&
             LoginPolicy.permits(navigationAction.request.url)
         decisionHandler(trusted ? .allow : .cancel)

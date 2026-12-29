@@ -19,8 +19,8 @@ project.build_configurations.each do |configuration|
     'CURRENT_PROJECT_VERSION' => '1',
     'MARKETING_VERSION' => '1.0',
     'SDKROOT' => 'iphoneos',
-    'SWIFT_STRICT_CONCURRENCY' => 'minimal',
-    'SWIFT_VERSION' => '5.0'
+    'SWIFT_STRICT_CONCURRENCY' => 'complete',
+    'SWIFT_VERSION' => '6.0'
   )
 end
 

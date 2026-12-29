@@ -14,7 +14,7 @@ Voir l’application avec des données d’exemple en [mode sombre](Docs/Accueil
 
 ## Installation sur iPhone
 
-1. Ouvrir [YouPriceWidget.xcodeproj](YouPriceWidget.xcodeproj) dans Xcode. Aucune dépendance externe à installer.
+1. Ouvrir [YouPriceWidget.xcodeproj](YouPriceWidget.xcodeproj) dans Xcode. L’app, le widget et les tests utilisent Swift 6 avec vérification complète de la concurrence. Aucune dépendance externe à installer.
 2. Choisir la même équipe de signature pour **YouPriceWidget** et **ConsoWidget** dans *Signing & Capabilities*. Conserver le partage du trousseau sur les deux cibles. Si nécessaire, changer l’identifiant commun dans [Config/Signing.xcconfig](Config/Signing.xcconfig). Le suffixe de l’extension et le groupe du trousseau en dérivent.
 3. Sélectionner le schéma **YouPriceWidget**, choisir l’iPhone et exécuter avec ⌘R. L’installation sur appareil nécessite une signature Apple valide.
 4. Dans **YouPrice Conso**, toucher **Se connecter à YouPrice** et s’identifier directement sur le portail. Si YouPrice demande un code, le saisir dans cette même fenêtre. Choisir la ligne active et le compteur souhaités si plusieurs sont proposés.
