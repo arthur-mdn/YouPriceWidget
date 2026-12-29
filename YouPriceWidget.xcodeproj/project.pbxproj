@@ -31,6 +31,7 @@
 		A920B58923CE16ED74F9266D6DFD147A /* PortalParserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A494EA3E3646A62093167C1C4A6C22C2 /* PortalParserTests.swift */; };
 		AA6CEE8C66A94847B74605ACE51FD644 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0565B825CA36A7C0ADFDE4A10638DF6A /* Foundation.framework */; };
 		B464BD14316FF8C000BF1128F6FB336A /* UsageState.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB7D26D75BC08526176D36C9E7A898B1 /* UsageState.swift */; };
+		BDCD53836A6851329B0AB900AD546678 /* YouPrice.icon in Resources */ = {isa = PBXBuildFile; fileRef = 5215927D693757B008D8E66C48889A27 /* YouPrice.icon */; };
 		CB9729D687730833C200ACA313C44B01 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0565B825CA36A7C0ADFDE4A10638DF6A /* Foundation.framework */; };
 		F2D814003C8B98966F812C58C281F862 /* IntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 636CD6C8F13226472BA19687CF6F305B /* IntegrationTests.swift */; };
 /* End PBXBuildFile section */
@@ -74,6 +75,7 @@
 		0CE512E7BE92DA2026B203824CB8F8C9 /* YouPriceWidget.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = YouPriceWidget.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		1D425201D9BA8A0B726340E03E9FDEEB /* PortalClient.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PortalClient.swift; sourceTree = "<group>"; };
 		3059CA19E5E980D97AC2B5A205C35298 /* UsageStoreTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = UsageStoreTests.swift; sourceTree = "<group>"; };
+		5215927D693757B008D8E66C48889A27 /* YouPrice.icon */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.iconcomposer.icon; name = YouPrice.icon; path = Design/IconComposer/YouPrice.icon; sourceTree = "<group>"; };
 		636CD6C8F13226472BA19687CF6F305B /* IntegrationTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = IntegrationTests.swift; sourceTree = "<group>"; };
 		642DEC39C7159E4E854B0B841CA6F6FF /* App-Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = "App-Info.plist"; sourceTree = "<group>"; };
 		66E2F8BDB7A397A245A12E8B0CCD656C /* Widget-Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = "Widget-Info.plist"; sourceTree = "<group>"; };
@@ -189,6 +191,7 @@
 				EAB4321A62749B0781ACB96E2F07C90A /* Shared */,
 				9BFCCA928B54D01D8B5FA7ABE4E2C6B5 /* Widget */,
 				307DA0DBD2335D6A76B32C7666AE89BD /* Tests */,
+				5215927D693757B008D8E66C48889A27 /* YouPrice.icon */,
 			);
 			sourceTree = "<group>";
 		};
@@ -334,6 +337,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				8CEC7607C396E456EE0AEBA725CFC709 /* Assets.xcassets in Resources */,
+				BDCD53836A6851329B0AB900AD546678 /* YouPrice.icon in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -446,7 +450,7 @@
 		30EAA84B91BD06B410C840E063131804 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_APPICON_NAME = YouPrice;
 				CODE_SIGN_ENTITLEMENTS = Config/App.entitlements;
 				DEVELOPMENT_TEAM = 9J6RGS833X;
 				INFOPLIST_FILE = "Config/App-Info.plist";
@@ -637,7 +641,7 @@
 		C2729C3388B7F69083FB6A52F383441A /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_APPICON_NAME = YouPrice;
 				CODE_SIGN_ENTITLEMENTS = Config/App.entitlements;
 				DEVELOPMENT_TEAM = 9J6RGS833X;
 				INFOPLIST_FILE = "Config/App-Info.plist";

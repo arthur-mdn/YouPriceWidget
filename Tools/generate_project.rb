@@ -40,6 +40,7 @@ def new_ios_target(project, type, name, suffix, settings)
 end
 
 app = new_ios_target(project, :application, 'YouPriceWidget', '',
+  'ASSETCATALOG_COMPILER_APPICON_NAME' => 'YouPrice',
   'CODE_SIGN_ENTITLEMENTS' => 'Config/App.entitlements',
   'INFOPLIST_FILE' => 'Config/App-Info.plist')
 widget = new_ios_target(project, :app_extension, 'ConsoWidget', '.ConsoWidget',
@@ -82,6 +83,10 @@ embed.add_file_reference(widget.product_reference).settings = { 'ATTRIBUTES' => 
     end
   end
 end
+
+icon = project.main_group.new_file('Design/IconComposer/YouPrice.icon')
+icon.last_known_file_type = 'folder.iconcomposer.icon'
+app.resources_build_phase.add_file_reference(icon)
 
 # Stabiliser les identifiants des cibles avant de les référencer dans les dépendances.
 project.predictabilize_uuids
