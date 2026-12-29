@@ -6,6 +6,8 @@ Application iPhone indépendante pour iOS 17 ou plus récent. Le widget affiche 
 
 ![Petit et moyen widgets en mode sombre avec des données d’exemple](Docs/Widgets-Sombre.png)
 
+Voir l’application avec des données d’exemple en [mode sombre](Docs/Accueil-Sombre.png) ou en [mode clair](Docs/Accueil-Clair.png), ainsi que la fenêtre [À propos](Docs/A-propos.png).
+
 ## Installation sur iPhone
 
 1. Ouvrir [YouPriceWidget.xcodeproj](YouPriceWidget.xcodeproj) dans Xcode. Aucune dépendance externe à installer.
@@ -30,7 +32,7 @@ Comparer les Go affichés, le territoire et la ligne avec le suivi YouPrice. Ne 
 - **Hors connexion** ou **Service indisponible** conserve le dernier relevé daté de la même ligne. Sa date est l’heure de la lecture par l’app, sans garantie de comptabilisation immédiate chez YouPrice. Au bout de six heures ou au changement de mois à Paris, un relevé ancien est signalé.
 - **Trop de requêtes** suspend les nouvelles demandes pendant au moins cinq minutes. **Aucune ligne active** nécessite de vérifier l’activation ou de réessayer ultérieurement.
 - **Relevé illisible** signale un format inconnu ou l’absence de volume identifiable. Un compteur sans unité exploitable est ignoré. Si aucune limite n’est connue ou renseignée, le widget affiche la consommation seule avec la mention « Forfait à préciser ».
-- **Effacer mes données et me déconnecter** supprime l’enregistrement local du trousseau et demande le rechargement du widget. Utiliser cette commande avant de désinstaller l’app. Elle ne modifie ni le forfait ni les autres sessions du site.
+- Dans **À propos** (bouton ⓘ), **Réinitialiser** supprime après confirmation l’enregistrement local du trousseau et demande le rechargement du widget. Utiliser cette commande avant de désinstaller l’app. Elle ne modifie ni le forfait ni les autres sessions du site.
 
 ## Données et limites
 

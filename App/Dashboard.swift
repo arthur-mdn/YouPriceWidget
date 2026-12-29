@@ -4,7 +4,6 @@ struct Dashboard: View {
     @StateObject private var model = DashboardModel()
     @Environment(\.scenePhase) private var phase
     @Environment(\.colorScheme) private var scheme
-    @State private var confirmReset = false
 
     private var accent: Color { Palette.tint(scheme) }
     private var foreground: Color { scheme == .dark ? .white : Palette.ink }
@@ -18,11 +17,12 @@ struct Dashboard: View {
                         SignalMark().frame(width: 38, height: 38)
                         Text("Ma conso").font(.title2.bold())
                         Spacer()
-                        Button { model.sheet = .help } label: {
-                            Image(systemName: "questionmark.circle")
+                        Button { model.sheet = .about } label: {
+                            Image(systemName: "info.circle")
                                 .font(.title2.weight(.medium)).frame(width: 44, height: 44)
+                                .foregroundStyle(accent)
                         }
-                        .accessibilityLabel("Aide et confidentialité")
+                        .accessibilityLabel("À propos")
                     }
                     .padding(.trailing, -8)
                     if state.issue == .signedOut {
@@ -50,18 +50,12 @@ struct Dashboard: View {
         .sheet(item: $model.sheet) { sheet in
             switch sheet {
             case .login: PortalLogin(onSession: model.connected)
-            case .help: HelpView()
+            case .about: AboutView(model: model)
             case .lines: choices(lines: true)
             case .meters: choices(lines: false)
             }
         }
         .tint(accent)
-        .confirmationDialog("Se déconnecter de Ma conso ?", isPresented: $confirmReset, titleVisibility: .visible) {
-            Button("Effacer et se déconnecter", role: .destructive) { model.signOut() }
-            Button("Annuler", role: .cancel) {}
-        } message: {
-            Text("Cet iPhone oubliera la session, les lignes et le dernier relevé. Votre forfait reste inchangé.")
-        }
     }
 
     private var welcome: some View {
@@ -122,14 +116,13 @@ struct Dashboard: View {
                         selectionRow("Ligne par défaut", value: state.line.map(state.label) ?? "Choisir", icon: "simcard", sheet: .lines)
                     }
                     if !state.meters.isEmpty {
-                        Divider()
-                        selectionRow("Compteur", value: state.selectedMeter?.title ?? "Choisir",
+                        Divider().overlay(Palette.caption(scheme).opacity(0.22))
+                        selectionRow("Compteur", value: state.selectedMeter?.selectorTitle ?? "Choisir",
                                      icon: "chart.bar", sheet: .meters)
                     }
                 }
                 .padding(.horizontal, 16)
-                .background(scheme == .dark ? Palette.ink : Palette.mist.opacity(0.55),
-                            in: RoundedRectangle(cornerRadius: 20))
+                .background(Palette.surface(scheme), in: RoundedRectangle(cornerRadius: 20))
                 .disabled(model.busy)
             }
             if let meter = state.selectedMeter, meter.limitGB == nil {
@@ -145,17 +138,10 @@ struct Dashboard: View {
                 }
             }
             Spacer(minLength: 8)
-            VStack(spacing: 12) {
-                if state.issue == .lineUnavailable {
-                    primaryButton("Revenir à la ligne par défaut", icon: "arrow.uturn.left")
-                } else {
-                    primaryButton(state.issue?.actionLabel ?? "Actualiser", icon: state.issue?.needsLogin == true ? "lock.open" : "arrow.clockwise")
-                }
-                if model.canReset {
-                    Button("Effacer mes données et me déconnecter", role: .destructive) { confirmReset = true }
-                        .font(.footnote.weight(.medium)).frame(minHeight: 44)
-                        .disabled(model.busy)
-                }
+            if state.issue == .lineUnavailable {
+                primaryButton("Revenir à la ligne par défaut", icon: "arrow.uturn.left")
+            } else {
+                primaryButton(state.issue?.actionLabel ?? "Actualiser", icon: state.issue?.needsLogin == true ? "lock.open" : "arrow.clockwise")
             }
         }
     }
@@ -183,11 +169,11 @@ struct Dashboard: View {
             HStack(spacing: 12) {
                 Image(systemName: icon).frame(width: 24).foregroundStyle(accent)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(.caption).foregroundStyle(Palette.caption(scheme))
+                    Text(title).font(.subheadline.weight(.medium)).foregroundStyle(Palette.caption(scheme))
                     Text(value).font(.headline)
                 }
                 Spacer()
-                Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.tertiary)
+                Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(accent)
             }.padding(.vertical, 14).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -209,12 +195,13 @@ struct Dashboard: View {
                             }
                         }
                     }
+                    .listRowBackground(Palette.surface(scheme))
                 } else {
                     ForEach(state.meters) { meter in
                         Button { model.choose(meter: meter) } label: {
                             HStack {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text(meter.title).font(.headline)
+                                    Text(meter.selectorTitle).font(.headline)
                                     Text(meter.usedGB.gigabytesText + (meter.limitGB.map { " / " + $0.gigabytesText } ?? ""))
                                         .font(.subheadline).foregroundStyle(Palette.caption(scheme))
                                 }
@@ -223,6 +210,7 @@ struct Dashboard: View {
                             }
                         }
                     }
+                    .listRowBackground(Palette.surface(scheme))
                 }
             }
             .scrollContentBackground(.hidden)

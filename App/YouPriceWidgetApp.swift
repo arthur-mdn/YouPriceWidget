@@ -13,7 +13,7 @@ struct YouPriceWidgetApp: App {
 @MainActor
 final class DashboardModel: ObservableObject {
     enum Sheet: String, Identifiable {
-        case help, login, lines, meters
+        case about, login, lines, meters
         var id: String { rawValue }
     }
 

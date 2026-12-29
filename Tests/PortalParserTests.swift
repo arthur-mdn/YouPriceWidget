@@ -91,6 +91,7 @@ final class PortalParserTests: XCTestCase {
         let json = #"{"id":"en-france-metropolitaine-internet-mobile-en-france","title":"En France métropolitaine · Internet mobile · En France","usedGB":37.9}"#
         let cached = try JSONDecoder().decode(UsageMeter.self, from: Data(json.utf8))
         XCTAssertEqual(cached.shortTitle, "Internet en France")
+        XCTAssertEqual(cached.selectorTitle, "En France")
         XCTAssertEqual(cached.title, "En France métropolitaine · Internet mobile · En France")
         XCTAssertEqual(cached.id, "en-france-metropolitaine-internet-mobile-en-france")
         XCTAssertNil(cached.limitGB)
@@ -98,6 +99,20 @@ final class PortalParserTests: XCTestCase {
         XCTAssertEqual(mixed.shortTitle, mixed.title)
         let unknown = UsageMeter(id: "other", title: "Internet mobile", usedGB: 1, limitGB: nil)
         XCTAssertEqual(unknown.shortTitle, unknown.title)
+    }
+
+    func testSelectorKeepsAreaSuffixesAndOtherLabels() {
+        for (title, expected) in [
+            ("France métropolitaine (2)", "En France (2)"),
+            ("Internet mobile · En Europe", "En Europe"),
+            ("Internet Europe / DOM (3)", "Europe et DOM (3)"),
+            ("Internet DOM", "DOM"),
+            ("Internet en France et en Europe", "Internet en France et en Europe"),
+            ("Internet mobile", "Internet mobile")
+        ] {
+            let meter = UsageMeter(id: "example", title: title, usedGB: 1, limitGB: nil)
+            XCTAssertEqual(meter.selectorTitle, expected)
+        }
     }
 
     func testIdentityExcludesNumbersAndChangingUsage() throws {

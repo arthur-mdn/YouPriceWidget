@@ -6,17 +6,26 @@ struct UsageMeter: Codable, Equatable, Sendable, Identifiable {
     let usedGB: Double
     let limitGB: Double?
 
-    // Keep the portal label and identifier unchanged, including in existing snapshots.
     var shortTitle: String {
+        areaTitle.map { "Internet " + $0 } ?? title
+    }
+
+    var selectorTitle: String {
+        guard let areaTitle else { return title }
+        return areaTitle.prefix(1).uppercased() + areaTitle.dropFirst()
+    }
+
+    // Keep the portal label and identifier unchanged, including in existing snapshots.
+    private var areaTitle: String? {
         let label = PortalParser.normalized(title)
-        guard !label.contains(#/\b(?:hors|bonus|recharge|option|pass|supplementaire)\b/#) else { return title }
+        guard !label.contains(#/\b(?:hors|bonus|recharge|option|pass|supplementaire)\b/#) else { return nil }
         let compact: String
         switch Coverage(label) {
-        case .france: compact = "Internet en France"
-        case .europe: compact = "Internet en Europe"
-        case .europeDOM: compact = "Internet Europe et DOM"
-        case .dom: compact = "Internet DOM"
-        default: return title
+        case .france: compact = "en France"
+        case .europe: compact = "en Europe"
+        case .europeDOM: compact = "Europe et DOM"
+        case .dom: compact = "DOM"
+        default: return nil
         }
         let suffix = title.firstMatch(of: #/ \([0-9]+\)$/#)?.output ?? ""
         return compact + suffix

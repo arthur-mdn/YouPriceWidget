@@ -9,17 +9,23 @@ enum Palette {
     static let ink = rgb(0x072442)
     static let midnight = rgb(0x04172C)
     static let link = rgb(0x0564BC)
+    static let deepBlue = rgb(0x0B427C)
+    static let destructive = rgb(0xBD2434)
 
     static func tint(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? sky : link
     }
 
     static func caption(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? mist.opacity(0.82) : ink.opacity(0.74)
+        scheme == .dark ? rgb(0xC5CFDE) : ink.opacity(0.78)
     }
 
     static func canvas(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? midnight : rgb(0xF5FAFF)
+        scheme == .dark ? rgb(0x0D1016) : rgb(0xF5FAFF)
+    }
+
+    static func surface(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? rgb(0x222833) : mist.opacity(0.55)
     }
 
     private static func rgb(_ hex: UInt32) -> Color {
@@ -50,7 +56,7 @@ struct ConsoCard: View {
     struct Background: View {
         @Environment(\.colorScheme) private var scheme
 
-        var body: some View { scheme == .dark ? Palette.ink : Palette.blue }
+        var body: some View { scheme == .dark ? Palette.deepBlue : Palette.blue }
     }
 
     static var background: some View { Background() }
@@ -68,7 +74,7 @@ struct ConsoCard: View {
     }
     private var track: Color {
         guard renderingMode == .fullColor else { return .white.opacity(0.2) }
-        return scheme == .dark ? Palette.sky.opacity(0.24) : Palette.mist
+        return scheme == .dark ? Palette.sky.opacity(0.28) : Palette.mist.opacity(0.50)
     }
     private var badge: Color {
         guard renderingMode == .fullColor else { return .white.opacity(0.1) }
@@ -227,8 +233,7 @@ struct ConsoCard: View {
         let progress = redaction.isEmpty ? min(max(meter.usedGB / limit, 0), 1) : 0
         let count = compact ? 27 : 36
         let filled = Int((Double(count) * progress).rounded())
-        let fill = renderingMode == .fullColor && scheme == .dark ? Palette.blue : foreground
-        let color = meter.usedGB > limit ? warning : fill
+        let color = meter.usedGB > limit ? warning : foreground
         return GeometryReader { geo in
             let width = geo.size.width
             let height = geo.size.height
