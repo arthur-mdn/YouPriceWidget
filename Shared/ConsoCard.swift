@@ -1,7 +1,7 @@
 import SwiftUI
 import WidgetKit
 
-/// Couleurs sRGB communes à Ma conso, à ses aperçus et à l’extension.
+/// Couleurs sRGB communes à l’app, à ses aperçus et à l’extension.
 enum Palette {
     static let blue = rgb(0x3199FF)
     static let sky = rgb(0x99CCFF)

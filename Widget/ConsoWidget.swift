@@ -43,10 +43,10 @@ extension GaugeMode: AppEnum {
 }
 
 struct ConsoConfiguration: WidgetConfigurationIntent {
-    static let title: LocalizedStringResource = "Ma conso YouPrice"
+    static let title: LocalizedStringResource = "YouPrice Conso"
     static let description = IntentDescription("Choisissez la ligne et le volume à suivre. Le forfait en Go est facultatif.")
 
-    @Parameter(title: "Ligne", description: "Par défaut, ce widget suit la ligne choisie dans Ma conso.")
+    @Parameter(title: "Ligne", description: "Par défaut, ce widget suit la ligne choisie dans l’app.")
     var line: WidgetLine?
 
     @Parameter(title: "Jauge", description: "Volume affiché dans l’anneau ou au-dessus de la barre.", default: .used)
@@ -136,7 +136,7 @@ struct ConsoWidget: Widget {
         AppIntentConfiguration(kind: "ConsoWidget", intent: ConsoConfiguration.self, provider: ConsoProvider()) { entry in
             WidgetContent(entry: entry)
         }
-        .configurationDisplayName("Ma conso YouPrice")
+        .configurationDisplayName("YouPrice Conso")
         .description("Choisissez une ligne et affichez le volume consommé ou restant dans la jauge.")
         .supportedFamilies([.systemSmall, .systemMedium])
         .contentMarginsDisabled()

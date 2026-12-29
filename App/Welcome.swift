@@ -1,23 +1,25 @@
 import SwiftUI
 
-struct SignalMark: View {
-    private let bars = [Palette.sky, Palette.mist, .white, Palette.ink]
+struct AppHeading: View {
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        GeometryReader { geo in
-            let side = geo.size.width
-            HStack(alignment: .bottom, spacing: side * 0.045) {
-                ForEach(bars.indices, id: \.self) { i in
-                    Capsule()
-                        .fill(bars[i])
-                        .frame(width: side * 0.104, height: side * (0.18 + CGFloat(i) * 0.125))
-                }
+        HStack(spacing: 12) {
+            Image("BrandMark")
+                .resizable()
+                .frame(width: 46, height: 46)
+                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("YouPrice").font(.title2.bold())
+                Text("Suivi de ma consommation")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Palette.caption(scheme))
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .frame(width: side, height: side)
-            .background(Palette.blue)
-            .clipShape(RoundedRectangle(cornerRadius: side * 0.29, style: .continuous))
         }
-        .accessibilityHidden(true)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -91,13 +93,10 @@ struct AboutView: View {
     var body: some View {
         NavigationStack {
             List {
-                HStack(spacing: 16) {
-                    SignalMark().frame(width: 56, height: 56)
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text("Ma conso").font(.title3.bold())
-                        Text("Application indépendante, sans affiliation avec YouPrice. Le suivi de l’opérateur fait référence.")
-                            .font(.subheadline).foregroundStyle(Palette.caption(scheme))
-                    }
+                VStack(alignment: .leading, spacing: 12) {
+                    AppHeading()
+                    Text("Application indépendante, sans affiliation avec YouPrice. Le suivi de l’opérateur fait référence.")
+                        .font(.subheadline).foregroundStyle(Palette.caption(scheme))
                 }
                 .listRowInsets(EdgeInsets())
                 .listRowBackground(Color.clear)
@@ -105,12 +104,12 @@ struct AboutView: View {
                 Section("Mode d’emploi") {
                     DisclosureGroup("Installer le widget") {
                         Text("Connectez-vous sur YouPrice et choisissez votre ligne si plusieurs sont actives.")
-                        Text("Sur l’écran d’accueil, maintenez le doigt sur une zone vide puis ouvrez la galerie de widgets. Recherchez « Ma conso » et ajoutez le petit widget ou le moyen.")
+                        Text("Sur l’écran d’accueil, maintenez le doigt sur une zone vide puis ouvrez la galerie de widgets. Recherchez « YouPrice Conso » et ajoutez le petit widget ou le moyen.")
                         Text("Maintenez le doigt sur le widget et choisissez « Modifier le widget ». Sélectionnez une ligne pour chaque exemplaire, ou « Ligne de l’app » pour suivre le choix par défaut.")
                     }
                     DisclosureGroup("Jauge de consommation") {
                         Text("Maintenez le doigt sur le widget, choisissez « Modifier le widget », puis « Jauge ». Sélectionnez « Volume consommé » ou « Volume restant » pour chaque widget. La barre du petit format et l’anneau du format moyen suivent ce choix.")
-                        Text("Si le suivi ne précise pas le plafond, Ma conso consulte le détail du forfait YouPrice pour les données en France. Si la limite reste inconnue, saisissez le volume inclus dans « Forfait (Go) » en modifiant le widget.")
+                        Text("Si le suivi ne précise pas le plafond, l’app consulte le détail du forfait YouPrice pour les données en France. Si la limite reste inconnue, saisissez le volume inclus dans « Forfait (Go) » en modifiant le widget.")
                         Text("Cette valeur facultative concerne uniquement ce widget. Vérifiez-la en cas de changement de ligne ou de compteur. Le plafond fourni par YouPrice reste prioritaire.")
                     }
                     DisclosureGroup("Actualisation") {
@@ -147,7 +146,7 @@ struct AboutView: View {
         .buttonStyle(.plain)
         .disabled(model.busy)
         .accessibilityHint("Efface les données locales et vous déconnecte après confirmation.")
-        .alert("Réinitialiser Ma conso ?", isPresented: $confirmReset) {
+        .alert("Réinitialiser YouPrice Conso ?", isPresented: $confirmReset) {
             Button("Réinitialiser", role: .destructive) {
                 guard model.canReset, !model.busy else { return }
                 model.signOut()

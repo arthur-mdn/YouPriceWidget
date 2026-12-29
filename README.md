@@ -1,4 +1,4 @@
-# Ma conso pour YouPrice
+# YouPrice – Suivi de ma consommation
 
 Application iPhone indépendante pour iOS 17 ou plus récent. Le widget affiche la ligne masquée, la zone suivie, le volume de données et l’heure du dernier relevé. Chaque exemplaire peut suivre une ligne différente.
 
@@ -17,8 +17,8 @@ Voir l’application avec des données d’exemple en [mode sombre](Docs/Accueil
 1. Ouvrir [YouPriceWidget.xcodeproj](YouPriceWidget.xcodeproj) dans Xcode. Aucune dépendance externe à installer.
 2. Choisir la même équipe de signature pour **YouPriceWidget** et **ConsoWidget** dans *Signing & Capabilities*. Conserver le partage du trousseau sur les deux cibles. Si nécessaire, changer l’identifiant commun dans [Config/Signing.xcconfig](Config/Signing.xcconfig). Le suffixe de l’extension et le groupe du trousseau en dérivent.
 3. Sélectionner le schéma **YouPriceWidget**, choisir l’iPhone et exécuter avec ⌘R. L’installation sur appareil nécessite une signature Apple valide.
-4. Dans **Ma conso**, toucher **Se connecter à YouPrice** et s’identifier directement sur le portail. Si YouPrice demande un code, le saisir dans cette même fenêtre. Choisir la ligne active et le compteur souhaités si plusieurs sont proposés.
-5. Sur l’écran d’accueil, maintenir une zone vide, ouvrir la galerie de widgets, chercher **Ma conso** et ajouter le petit ou le moyen format.
+4. Dans **YouPrice Conso**, toucher **Se connecter à YouPrice** et s’identifier directement sur le portail. Si YouPrice demande un code, le saisir dans cette même fenêtre. Choisir la ligne active et le compteur souhaités si plusieurs sont proposés.
+5. Sur l’écran d’accueil, maintenir une zone vide, ouvrir la galerie de widgets, chercher **YouPrice Conso** et ajouter le petit ou le moyen format.
 6. Maintenir le doigt sur le widget, toucher **Modifier le widget** puis **Ligne**. Choisir le numéro masqué ou **Ligne de l’app** pour suivre le choix par défaut. Répéter pour chaque widget.
 7. Dans **Jauge**, choisir **Volume consommé** ou **Volume restant**. Pour un forfait de 100 Go dont 37,9 Go consommés, l’anneau du format moyen affiche « 37,9 Go utilisés » ou « 62,1 Go restants ». Le pourcentage reste disponible avec VoiceOver et s’affiche sous la barre du petit format.
 8. Si la jauge affiche **Forfait à préciser**, renseigner le volume total dans **Forfait (Go)** dans les mêmes réglages. Dans l’exemple précédent, saisir 100.

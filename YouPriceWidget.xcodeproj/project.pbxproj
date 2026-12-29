@@ -407,7 +407,6 @@
 				CODE_SIGN_ENTITLEMENTS = Config/Widget.entitlements;
 				DEVELOPMENT_TEAM = 9J6RGS833X;
 				INFOPLIST_FILE = "Config/Widget-Info.plist";
-				INFOPLIST_KEY_CFBundleDisplayName = "YouPrice Suivi Consommation";
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -451,7 +450,6 @@
 				CODE_SIGN_ENTITLEMENTS = Config/App.entitlements;
 				DEVELOPMENT_TEAM = 9J6RGS833X;
 				INFOPLIST_FILE = "Config/App-Info.plist";
-				INFOPLIST_KEY_CFBundleDisplayName = "YouPrice Suivi Consommation";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -473,7 +471,6 @@
 				CODE_SIGN_ENTITLEMENTS = Config/Widget.entitlements;
 				DEVELOPMENT_TEAM = 9J6RGS833X;
 				INFOPLIST_FILE = "Config/Widget-Info.plist";
-				INFOPLIST_KEY_CFBundleDisplayName = "YouPrice Suivi Consommation";
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -644,7 +641,6 @@
 				CODE_SIGN_ENTITLEMENTS = Config/App.entitlements;
 				DEVELOPMENT_TEAM = 9J6RGS833X;
 				INFOPLIST_FILE = "Config/App-Info.plist";
-				INFOPLIST_KEY_CFBundleDisplayName = "YouPrice Suivi Consommation";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = (

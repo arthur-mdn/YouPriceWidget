@@ -14,8 +14,7 @@ struct Dashboard: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     HStack(spacing: 10) {
-                        SignalMark().frame(width: 38, height: 38)
-                        Text("Ma conso").font(.title2.bold())
+                        AppHeading()
                         Spacer()
                         Button { model.sheet = .about } label: {
                             Image(systemName: "info.circle")
