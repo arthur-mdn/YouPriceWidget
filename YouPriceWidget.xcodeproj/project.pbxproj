@@ -138,7 +138,6 @@
 				0AB8691552ED60EF3F08E29C229A1437 /* PublicPortalTests.swift */,
 				3059CA19E5E980D97AC2B5A205C35298 /* UsageStoreTests.swift */,
 			);
-			name = Tests;
 			path = Tests;
 			sourceTree = "<group>";
 		};
@@ -169,7 +168,6 @@
 				66E2F8BDB7A397A245A12E8B0CCD656C /* Widget-Info.plist */,
 				EDA5C9A1316E57464D3C13764A789E59 /* Widget.entitlements */,
 			);
-			name = Config;
 			path = Config;
 			sourceTree = "<group>";
 		};
@@ -178,7 +176,6 @@
 			children = (
 				FA3559D0908814E2D6E96BA16BF39F2A /* ConsoWidget.swift */,
 			);
-			name = Widget;
 			path = Widget;
 			sourceTree = "<group>";
 		};
@@ -204,7 +201,6 @@
 				B64F3780B040C416C7DEA6591AC81673 /* Welcome.swift */,
 				9189E8C65C43D5BC90A6DED2F3276C5F /* YouPriceWidgetApp.swift */,
 			);
-			name = App;
 			path = App;
 			sourceTree = "<group>";
 		};
@@ -218,7 +214,6 @@
 				DB7D26D75BC08526176D36C9E7A898B1 /* UsageState.swift */,
 				C4FB48727E9914B0A7CE0070C9E543D4 /* UsageStore.swift */,
 			);
-			name = Shared;
 			path = Shared;
 			sourceTree = "<group>";
 		};
@@ -308,8 +303,6 @@
 				Base,
 			);
 			mainGroup = BA4EDD71A9E23548EED715DB2D97B88C;
-			minimizedProjectReferenceProxies = 0;
-			preferredProjectObjectVersion = 77;
 			productRefGroup = 4F30E21D530B39120C51144A52DEFC61 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
@@ -412,7 +405,9 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = Config/Widget.entitlements;
+				DEVELOPMENT_TEAM = 9J6RGS833X;
 				INFOPLIST_FILE = "Config/Widget-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "YouPrice Suivi Consommation";
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -454,7 +449,10 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Config/App.entitlements;
+				DEVELOPMENT_TEAM = 9J6RGS833X;
 				INFOPLIST_FILE = "Config/App-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "YouPrice Suivi Consommation";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -473,7 +471,9 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = Config/Widget.entitlements;
+				DEVELOPMENT_TEAM = 9J6RGS833X;
 				INFOPLIST_FILE = "Config/Widget-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "YouPrice Suivi Consommation";
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -642,7 +642,10 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Config/App.entitlements;
+				DEVELOPMENT_TEAM = 9J6RGS833X;
 				INFOPLIST_FILE = "Config/App-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "YouPrice Suivi Consommation";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
