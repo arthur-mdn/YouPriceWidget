@@ -1,0 +1,4 @@
+// Valeurs communes aux trois cibles. Les surcharger au besoin dans Local.xcconfig.
+APP_BASE_ID = fr.arthurmondon.YouPriceWidget
+DEVELOPMENT_TEAM =
+#include? "Local.xcconfig"

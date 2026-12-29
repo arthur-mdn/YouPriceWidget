@@ -1,0 +1,135 @@
+import SwiftUI
+import WidgetKit
+
+@main
+struct YouPriceWidgetApp: App {
+    var body: some Scene {
+        WindowGroup {
+            Dashboard()
+        }
+    }
+}
+
+@MainActor
+final class DashboardModel: ObservableObject {
+    enum Sheet: String, Identifiable {
+        case help, login, lines, meters
+        var id: String { rawValue }
+    }
+
+    @Published var sheet: Sheet?
+    @Published private(set) var state = UsageState(issue: .signedOut)
+    @Published private(set) var busy = false
+    private var widgetTap = false
+    private var pendingURL: URL?
+    private let store: UsageStore
+
+    init(store: UsageStore = .live) {
+        self.store = store
+    }
+
+    var canReset: Bool { state.issue != .signedOut && state.issue != .locked }
+
+    func activated() {
+        guard !busy, sheet == nil else { return }
+        #if DEBUG
+        if NSClassFromString("XCTestCase") != nil { return }
+        #endif
+        let lineID = state.displayedID
+        state = store.load().viewing(lineID)
+        if state.session != nil { run { await self.store.refresh(automatic: true, lineID: lineID) } }
+    }
+
+    func checkExpiry() async {
+        guard let expiry = state.session?.expiresAt else { return }
+        do {
+            while expiry > .now {
+                try await Task.sleep(for: .seconds(min(86_400, max(0, expiry.timeIntervalSinceNow))))
+            }
+        } catch { return }
+        if !busy {
+            if sheet == .lines || sheet == .meters { sheet = nil }
+            publish(store.load().viewing(state.displayedID))
+        }
+    }
+
+    func open(_ url: URL) {
+        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              components.scheme == "maconso-yp", ["login", "refresh"].contains(components.host),
+              components.path.isEmpty, components.port == nil, components.user == nil,
+              components.password == nil, components.fragment == nil else { return }
+        var lineID: String?
+        if let items = components.queryItems {
+            guard items.count == 1, items.first?.name == "line", let value = items.first?.value,
+                  let id = UUID(uuidString: value) else { return }
+            lineID = id.uuidString
+        }
+        // A foreground refresh may already be running when iOS delivers a widget deep link.
+        if busy { pendingURL = url; return }
+        widgetTap = true
+        state = store.load().viewing(lineID)
+        if state.issue?.needsLogin == true || state.issue == .selectLine || state.issue == .selectMeter {
+            followUp()
+        } else {
+            run { await self.store.refresh(lineID: lineID) }
+        }
+    }
+
+    func action() {
+        if state.issue?.needsLogin == true { sheet = .login }
+        else if state.issue == .selectLine { sheet = .lines }
+        else if state.issue == .selectMeter { sheet = .meters }
+        else if state.issue == .lineUnavailable { showDefaultLine() }
+        else { run { await self.store.refresh(lineID: self.state.displayedID) } }
+    }
+
+    func showDefaultLine() {
+        state = store.load()
+        activated()
+    }
+
+    func connected(_ session: PortalSession) {
+        sheet = nil
+        run { await self.store.connect(session, lineID: self.state.displayedID) }
+    }
+
+    func choose(line: String) {
+        sheet = nil
+        run { await self.store.choose(line: line) }
+    }
+
+    func choose(meter: UsageMeter) {
+        sheet = nil
+        publish(store.choose(meterID: meter.id, lineID: state.record?.id).viewing(state.displayedID))
+    }
+
+    func signOut() { publish(store.disconnect()) }
+
+    private func run(_ operation: @escaping () async -> UsageState) {
+        guard !busy else { return }
+        busy = true
+        Task {
+            let result = await operation()
+            busy = false
+            publish(result)
+            if let url = pendingURL {
+                pendingURL = nil
+                open(url)
+            } else if widgetTap { followUp() }
+        }
+    }
+
+    private func followUp() {
+        widgetTap = false
+        if state.issue?.needsLogin == true { sheet = .login }
+        else if state.issue == .selectLine { sheet = .lines }
+        else if state.issue == .selectMeter { sheet = .meters }
+    }
+
+    private func publish(_ result: UsageState) {
+        if result.snapshot != state.snapshot || result.lines != state.lines || result.issue == .signedOut {
+            WidgetCenter.shared.reloadTimelines(ofKind: "ConsoWidget")
+        }
+        state = result
+    }
+}

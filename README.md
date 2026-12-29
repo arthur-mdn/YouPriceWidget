@@ -1,0 +1,58 @@
+# Ma conso pour YouPrice
+
+Application iPhone indépendante pour iOS 17 ou plus récent. Le widget affiche le volume de données mobiles utilisé, le quota si disponible, la ligne masquée et l’heure du dernier relevé. Le format moyen ajoute le solde en Go. Chaque exemplaire peut suivre une ligne différente.
+
+![Petit et moyen widgets en mode clair avec des données d’exemple](Docs/Widgets.png)
+
+![Petit et moyen widgets en mode sombre avec des données d’exemple](Docs/Widgets-Sombre.png)
+
+## Installation sur iPhone
+
+1. Ouvrir [YouPriceWidget.xcodeproj](YouPriceWidget.xcodeproj) dans Xcode. Aucune dépendance externe à installer.
+2. Choisir la même équipe de signature pour **YouPriceWidget** et **ConsoWidget** dans *Signing & Capabilities*. Conserver le partage du trousseau sur les deux cibles. Si nécessaire, changer l’identifiant commun dans [Config/Signing.xcconfig](Config/Signing.xcconfig). Le suffixe de l’extension et le groupe du trousseau en dérivent.
+3. Sélectionner le schéma **YouPriceWidget**, choisir l’iPhone et exécuter avec ⌘R. L’installation sur appareil nécessite une signature Apple valide.
+4. Dans **Ma conso**, toucher **Se connecter à YouPrice** et s’identifier directement sur le portail. Si YouPrice demande un code, le saisir dans cette même fenêtre. Choisir la ligne active et le compteur souhaités si plusieurs sont proposés.
+5. Sur l’écran d’accueil, maintenir une zone vide, ouvrir la galerie de widgets, chercher **Ma conso** et ajouter le petit ou le moyen format.
+6. Maintenir le doigt sur le widget, toucher **Modifier le widget** puis **Ligne**. Choisir le numéro masqué ou **Ligne de l’app** pour suivre le choix par défaut. Répéter pour chaque widget.
+7. Si la jauge affiche **Forfait à préciser**, renseigner le volume total dans **Forfait (Go)** dans les mêmes réglages. Par exemple, pour une enveloppe de 100 Go dont 37,9 Go consommés, saisir 100. Le widget affichera 62,1 Go restants.
+
+En cas de mise à jour, lancer la nouvelle version de l’app et toucher **Actualiser**. Les widgets existants suivent la ligne par défaut jusqu’à configuration. Si le menu de modification n’apparaît pas, retirer puis ajouter à nouveau le widget sur l’écran d’accueil.
+
+Comparer les Go affichés, le territoire et la ligne avec le suivi YouPrice. Ne jamais transmettre de jeton, cookie, mot de passe, code, réponse JSON brute ou capture de l’espace client à un tiers.
+
+## Utilisation
+
+- **Actualiser** demande un nouveau relevé. Toucher le widget ouvre l’app et déclenche la lecture ou la reconnexion selon la session. iOS garde la main sur le calendrier des actualisations automatiques. Le widget demande un passage après 30 minutes pendant une session active. Chaque ligne dispose d’un cache de 15 minutes pour les actualisations automatiques.
+- **Ligne par défaut** pilote les widgets laissés sur **Ligne de l’app**. Toucher un widget configuré ouvre sa ligne sans modifier la ligne par défaut. Le réglage **Compteur** s’applique à une seule ligne et à tous les widgets qui la suivent. Une nouvelle ligne épinglée commence sur le compteur national s’il est identifiable sans ambiguïté.
+- **Forfait (Go)** sert uniquement de solution de repli pour cet exemplaire. Un plafond fourni par YouPrice reste prioritaire. Vérifier la valeur en cas de changement de forfait, de ligne ou de zone. L’app conserve les relevés de YouPrice sans y incorporer la valeur manuelle du widget.
+- **Ligne indisponible** signifie que la ligne choisie n’est plus identifiée. Aucun autre numéro ne lui est substitué. Choisir à nouveau la ligne dans les réglages du widget. Une reconnexion après expiration conserve les préférences des lignes toujours actives. Après un effacement volontaire, configurer à nouveau les widgets.
+- **Session expirée** invite à s’identifier de nouveau. La durée dépend de YouPrice. L’app ne prolonge pas un jeton expiré. Elle tient compte de la date d’expiration déclarée, si présente, et des réponses HTTP 401 ou 403.
+- **Hors connexion** ou **Service indisponible** conserve le dernier relevé daté de la même ligne. Sa date est l’heure de la lecture par l’app, sans garantie de comptabilisation immédiate chez YouPrice. Au bout de six heures ou au changement de mois à Paris, un relevé ancien est signalé.
+- **Trop de requêtes** suspend les nouvelles demandes pendant au moins cinq minutes. **Aucune ligne active** nécessite de vérifier l’activation ou de réessayer ultérieurement.
+- **Relevé illisible** signale un format inconnu ou l’absence de volume identifiable. Un compteur sans unité exploitable est ignoré. Si aucune limite n’est connue ou renseignée, le widget affiche la consommation seule avec la mention « Forfait à préciser ».
+- **Effacer mes données et me déconnecter** supprime l’enregistrement local du trousseau et demande le rechargement du widget. Utiliser cette commande avant de désinstaller l’app. Elle ne modifie ni le forfait ni les autres sessions du site.
+
+## Données et limites
+
+L’app ouvre le [portail indiqué par YouPrice](https://www.youprice.fr/contact/) dans une [fenêtre WebKit non persistante](https://developer.apple.com/documentation/webkit/wkwebsitedatastore/nonpersistent%28%29). Les navigations restent sur `espace-client.youprice.fr`. Le filtre de ressources et la politique de sécurité n’autorisent pour le réseau que ce portail et `api.youprice.fr` en HTTPS. Les services externes, dont les outils de mesure d’audience, sont bloqués. Cela peut gêner certaines fonctions comme les CAPTCHA. Si nécessaire, effectuer une réinitialisation de mot de passe séparément sur le site officiel.
+
+Après une connexion réussie, l’app lit uniquement le jeton du stockage web sur la route du suivi conso. Elle ne lit ni le mot de passe ni le code de validation. Elle consulte la liste des lignes actives et les compteurs d’une ligne retournée par cette liste. Si l’unique compteur Internet national n’indique pas de plafond, elle recherche le produit actif correspondant au numéro dans les commandes YouPrice et consulte les détails du produit. Seul un plafond unique et positif est retenu. Les données de commande et la fiche produit ne sont pas enregistrées. Ces requêtes utilisent une session éphémère, sans cookies persistants, sans cache disque et sans redirection. Aucun serveur intermédiaire, outil analytique ou mécanisme de télémétrie n’est intégré.
+
+Le jeton, les numéros, les derniers compteurs et les préférences occupent un seul élément du [trousseau partagé](https://developer.apple.com/documentation/security/sharing-access-to-keychain-items-among-a-collection-of-apps). Il est non synchronisable et protégé par [AfterFirstUnlockThisDeviceOnly](https://developer.apple.com/documentation/security/ksecattraccessibleafterfirstunlockthisdeviceonly). Après redémarrage, l’iPhone doit avoir été déverrouillé au moins une fois. Le widget peut ensuite faire ses lectures en arrière-plan. WidgetKit utilise un identifiant local aléatoire, le libellé masqué et les champs d’affichage du relevé. iOS garde la configuration de chaque exemplaire, y compris le plafond facultatif saisi dans ses réglages. L’aperçu peut être visible par toute personne ayant accès à l’écran d’accueil.
+
+L’intégration repose sur les appels observés dans le code public du portail. Il n’y a pas de garantie de stabilité de cette interface. Le serveur peut demander une nouvelle validation ou changer de format. Les volumes utilisent des multiples décimaux et les lignes prises en charge sont les mobiles français en 06 ou 07, y compris au format international. Les appels, SMS et montants facturés ne sont pas interprétés comme des données mobiles.
+
+## Vérification et maintenance
+
+Le schéma partagé inclut les tests XCTest. **⌘U** exécute les tests locaux, avec des relevés fictifs et une entrée isolée du trousseau. Un test réseau facultatif ouvre le formulaire public sans le remplir. Lancer la commande suivante avec un simulateur installé sur le Mac pour l’inclure.
+
+```sh
+xcodebuild -project YouPriceWidget.xcodeproj -scheme YouPriceWidget \
+  -destination 'platform=iOS Simulator,name=iPhone 17' \
+  -parallel-testing-enabled NO \
+  'SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG PORTAL_SMOKE_TEST' test
+```
+
+Le projet Xcode est fourni. Le générateur facultatif `ruby Tools/generate_project.rb` nécessite la gem `xcodeproj` 1.27 et réécrit le projet à partir des sources. Pour conserver des réglages de signature locaux lors d’une régénération, définir `DEVELOPMENT_TEAM` et, si nécessaire, `APP_BASE_ID` dans `Config/Local.xcconfig`, ignoré par Git.
+
+Les points à adapter en cas d’évolution du portail sont [la connexion](App/PortalLogin.swift), [les opérations de consultation](Shared/PortalClient.swift) et [le décodage des compteurs](Shared/PortalParser.swift). Les délais de mise à jour dépendent du [budget WidgetKit](https://developer.apple.com/documentation/widgetkit/keeping-a-widget-up-to-date).
