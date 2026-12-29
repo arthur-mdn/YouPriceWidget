@@ -8,7 +8,7 @@ final class PublicPortalTests: XCTestCase {
     @MainActor
     func testPublicFormLoadsWithPrivacyRules() async throws {
         let browser = LoginBrowser()
-        let task = Task { await browser.run { _ in XCTFail("Unexpected login") } }
+        let task = Task { await browser.run(in: .nonPersistent()) { _ in XCTFail("Unexpected login") } }
         defer {
             task.cancel()
             browser.webView?.removeFromSuperview()
@@ -30,6 +30,11 @@ final class PublicPortalTests: XCTestCase {
             let check = "document.querySelector('input[type=password]') !== null"
             guard try await page.evaluateJavaScript(check, in: nil, contentWorld: .defaultClient) as? Bool == true else { continue }
             XCTAssertTrue(LoginPolicy.permits(page.url))
+            let hints = try await page.evaluateJavaScript("""
+                ['username', 'password'].map(name =>
+                  document.querySelector('header.login input[formcontrolname="' + name + '"]')?.autocomplete ?? '')
+                """, in: nil, contentWorld: .defaultClient)
+            XCTAssertEqual(hints as? [String], ["username", "current-password"])
             let layout = """
             (() => {
               const field = document.querySelector('input[type=password]');

@@ -217,12 +217,107 @@ final class IntegrationTests: XCTestCase {
     }
 
     @MainActor
-    func testLoginFieldsStayReadableAndReachableInShortViewport() async throws {
+    private func loginWebView(frame: CGRect = .zero, in store: WKWebsiteDataStore = .nonPersistent()) -> WKWebView {
         let config = WKWebViewConfiguration()
-        config.websiteDataStore = .nonPersistent()
+        config.websiteDataStore = store
+        config.userContentController.addUserScript(WKUserScript(source: LoginPolicy.prepareLogin,
+            injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient))
         config.userContentController.addUserScript(WKUserScript(source: LoginPolicy.loginLayout,
             injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
-        let view = WKWebView(frame: CGRect(x: 0, y: 80, width: 375, height: 240), configuration: config)
+        return WKWebView(frame: frame, configuration: config)
+    }
+
+    @MainActor
+    func testReopeningPortalKeepsDeviceButNeverReusesSessionAndResetForgetsDevice() async throws {
+        let profile = LoginProfile(id: UUID())
+        XCTAssertTrue(profile.dataStore.isPersistent)
+        XCTAssertNotEqual(profile.id, LoginProfile.youPrice.id)
+        func openForm() async throws -> WKWebView {
+            let view = loginWebView(in: profile.dataStore)
+            view.loadHTMLString("<html><body>Fixture</body></html>", baseURL: LoginPolicy.loginURL)
+            for _ in 0..<100 {
+                try await Task.sleep(for: .milliseconds(50))
+                if !view.isLoading { break }
+            }
+            return view
+        }
+
+        // Simulate closing the sheet after the portal wrote its data but before handoff.
+        do {
+            let first = try await openForm()
+            _ = try await first.evaluateJavaScript("""
+                localStorage.setItem('publicKey', 'device-fixture');
+                localStorage.setItem('user_token', 'previous');
+                localStorage.setItem('hasconnexionok', 'true');
+                true
+                """)
+        }
+        do {
+            let second = try await openForm()
+            let kept = try await second.evaluateJavaScript("""
+                localStorage.length === 1 && localStorage.getItem('publicKey') === 'device-fixture'
+                """)
+            XCTAssertEqual(kept as? Bool, true)
+            _ = try await second.evaluateJavaScript("""
+                localStorage.setItem('user_token', JSON.stringify('fresh'));
+                history.replaceState(null, '', '/espace-client-suivi-consommation'); true
+                """)
+            let session = try await second.evaluateJavaScript(LoginPolicy.readSession, in: nil, contentWorld: .defaultClient)
+            XCTAssertEqual(session as? String, "fresh")
+            let cleaned = try await second.evaluateJavaScript("""
+                localStorage.getItem('user_token') === null && localStorage.getItem('publicKey') === 'device-fixture'
+                """)
+            XCTAssertEqual(cleaned as? Bool, true)
+        }
+        let hasData = await profile.hasData()
+        XCTAssertTrue(hasData)
+        let vault = KeychainVault(service: "test." + UUID().uuidString, accessGroup: KeychainVault.shared.accessGroup)
+        defer { try? vault.clear() }
+        try vault.replace(with: UsageState(session: try PortalSession(token: "fresh")))
+        let model = DashboardModel(store: UsageStore(vault: vault, api: PortalClient()), loginProfile: profile)
+        model.signOut()
+        for _ in 0..<100 where model.busy { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertFalse(model.busy)
+        XCTAssertNil(try vault.read())
+        let remaining = await profile.hasData()
+        XCTAssertFalse(remaining)
+        let third = try await openForm()
+        let forgotten = try await third.evaluateJavaScript("localStorage.getItem('publicKey') === null")
+        XCTAssertEqual(forgotten as? Bool, true)
+    }
+
+    @MainActor
+    func testLoginAutoFillIncludesDynamicallyAddedConfirmationCode() async throws {
+        let view = loginWebView()
+        view.loadHTMLString("""
+            <!doctype html>
+            <header class="login"><form>
+              <input type="text" formcontrolname="username">
+              <input type="password" formcontrolname="password">
+            </form></header>
+            <form><input type="password" autocomplete="off"></form>
+            """, baseURL: LoginPolicy.loginURL)
+        for _ in 0..<100 {
+            try await Task.sleep(for: .milliseconds(50))
+            if !view.isLoading { break }
+        }
+        let initial = try await view.evaluateJavaScript("""
+            Array.from(document.querySelectorAll('input'), field => field.autocomplete)
+            """)
+        XCTAssertEqual(initial as? [String], ["username", "current-password", "off"])
+
+        _ = try await view.evaluateJavaScript("""
+            document.querySelector('header.login').insertAdjacentHTML('beforeend',
+              '<form class="auth-code-form"><input type="text" name="codeConfirmation"></form>');
+            true
+            """)
+        let code = try await view.evaluateJavaScript("document.querySelector('[name=codeConfirmation]').autocomplete")
+        XCTAssertEqual(code as? String, "one-time-code")
+    }
+
+    @MainActor
+    func testLoginFieldsStayReadableAndReachableInShortViewport() async throws {
+        let view = loginWebView(frame: CGRect(x: 0, y: 80, width: 375, height: 240))
         let window = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.keyWindow)
         window.addSubview(view)
         defer { view.removeFromSuperview() }

@@ -1,6 +1,24 @@
 import SwiftUI
 import WebKit
 
+/// A stable app-only WebKit profile. Neither Safari nor the widget uses it.
+@MainActor
+struct LoginProfile {
+    static let youPrice = LoginProfile(id: UUID(uuidString: "3AF326CC-5C79-4D3D-B918-F00D8C4B3AF7")!)
+    let id: UUID
+
+    var dataStore: WKWebsiteDataStore { WKWebsiteDataStore(forIdentifier: id) }
+
+    func hasData() async -> Bool {
+        let records = await dataStore.dataRecords(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes())
+        return !records.isEmpty
+    }
+
+    func clear() async {
+        await dataStore.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
+    }
+}
+
 /// Only the official sign-in page and its path after successful authentication participate.
 enum LoginPolicy {
     static let loginURL = URL(string: PortalClient.origin + "/connexion-espace-client")!
@@ -41,6 +59,22 @@ enum LoginPolicy {
     })();
     """
 
+    // Keep the portal's own device marker inside WebKit. A new login must never
+    // inherit a previous session, including after an interrupted sign-in.
+    private static let keepDevice = """
+    for (const key of Object.keys(localStorage)) {
+      if (key !== 'publicKey') localStorage.removeItem(key);
+    }
+    """
+
+    static let prepareLogin = """
+    (() => {
+      if (location.origin !== '\(PortalClient.origin)' ||
+          location.pathname.replace(/\\/$/, '') !== '\(loginURL.path)') return;
+      \(keepDevice)
+    })()
+    """
+
     // The portal clips the form to one screen. Let it grow when the keyboard
     // reduces the viewport. A 16 px minimum prevents focus zoom without disabling pinch.
     static let loginLayout = """
@@ -56,6 +90,22 @@ enum LoginPolicy {
         }
       `;
       document.head.append(style);
+      // Angular creates the form and the optional second step asynchronously.
+      // Provide hints to iOS without reading or submitting any fields.
+      const markFields = () => {
+        if (location.origin !== '\(PortalClient.origin)' ||
+            location.pathname.replace(/\\/$/, '') !== '\(loginURL.path)') return;
+        const mark = (selector, hint) => {
+          document.querySelectorAll(selector).forEach(field => {
+            if (field.autocomplete !== hint) field.autocomplete = hint;
+          });
+        };
+        mark('header.login input[formcontrolname="username"]', 'username');
+        mark('header.login input[formcontrolname="password"]', 'current-password');
+        mark('.auth-code-form input[name="codeConfirmation"]', 'one-time-code');
+      };
+      markFields();
+      new MutationObserver(markFields).observe(document.body, { childList: true, subtree: true });
       const revealField = () => {
         const field = document.activeElement;
         if (!field?.matches('header.login :is(input, textarea, select)')) return;
@@ -79,6 +129,7 @@ enum LoginPolicy {
           location.pathname.replace(/\\/$/, '') !== '\(usagePath)') return null;
       const value = localStorage.getItem('user_token');
       if (!value) return '';
+      \(keepDevice)
       try {
         const token = JSON.parse(value);
         return typeof token === 'string' ? token : '';
@@ -93,12 +144,12 @@ final class LoginBrowser: NSObject, ObservableObject, WKNavigationDelegate {
     @Published private(set) var loading = true
     @Published private(set) var message: String?
 
-    func run(onSession: @escaping (PortalSession) -> Void) async {
+    func run(in dataStore: WKWebsiteDataStore, onSession: @escaping (PortalSession) -> Void) async {
         stop()
         message = nil
         loading = true
         let config = WKWebViewConfiguration()
-        config.websiteDataStore = .nonPersistent()
+        config.websiteDataStore = dataStore
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         config.allowsAirPlayForMediaPlayback = false
         config.limitsNavigationsToAppBoundDomains = true
@@ -115,6 +166,8 @@ final class LoginBrowser: NSObject, ObservableObject, WKNavigationDelegate {
             return
         }
         content.addUserScript(WKUserScript(source: LoginPolicy.constrainPage, injectionTime: .atDocumentStart,
+                                           forMainFrameOnly: true, in: .defaultClient))
+        content.addUserScript(WKUserScript(source: LoginPolicy.prepareLogin, injectionTime: .atDocumentStart,
                                            forMainFrameOnly: true, in: .defaultClient))
         content.addUserScript(WKUserScript(source: LoginPolicy.loginLayout, injectionTime: .atDocumentEnd,
                                            forMainFrameOnly: true, in: .defaultClient))
@@ -143,6 +196,10 @@ final class LoginBrowser: NSObject, ObservableObject, WKNavigationDelegate {
             }
             guard let session = try? PortalSession(token: token) else {
                 message = "La session YouPrice n’a pas pu être reconnue. Fermez la fenêtre et réessayez."
+                return
+            }
+            if let expiry = session.expiresAt, expiry <= .now {
+                message = "Cette session a déjà expiré. Reconnectez-vous à YouPrice."
                 return
             }
             stop()
@@ -196,6 +253,7 @@ struct PortalLogin: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var browser = LoginBrowser()
     @State private var attempt = 0
+    let profile: LoginProfile
     let onSession: (PortalSession) -> Void
 
     var body: some View {
@@ -218,7 +276,7 @@ struct PortalLogin: View {
                         PortalWebView(webView: view).id(ObjectIdentifier(view))
                     } else { Spacer() }
                     Divider()
-                    Text("Après connexion, seul le jeton de session est repris par l’app. Les services tiers sont bloqués.")
+                    Text("YouPrice peut reconnaître cet iPhone à la prochaine connexion. L’app ne lit ni votre mot de passe ni votre code.")
                         .font(.footnote).foregroundStyle(Palette.caption(.light))
                         .padding(.horizontal).padding(.vertical, 10)
                 }
@@ -237,7 +295,7 @@ struct PortalLogin: View {
         .preferredColorScheme(.light)
         .presentationContentInteraction(.scrolls)
         .tint(Palette.link)
-        .task(id: attempt) { await browser.run(onSession: onSession) }
+        .task(id: attempt) { await browser.run(in: profile.dataStore, onSession: onSession) }
         .onDisappear { browser.stop() }
     }
 }

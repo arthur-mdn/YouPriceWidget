@@ -23,12 +23,12 @@ final class DashboardModel: ObservableObject {
     private var widgetTap = false
     private var pendingURL: URL?
     private let store: UsageStore
+    let loginProfile: LoginProfile
 
-    init(store: UsageStore = .live) {
+    init(store: UsageStore = .live, loginProfile: LoginProfile = .youPrice) {
         self.store = store
+        self.loginProfile = loginProfile
     }
-
-    var canReset: Bool { state.issue != .signedOut && state.issue != .locked }
 
     func activated() {
         guard !busy, sheet == nil else { return }
@@ -76,6 +76,7 @@ final class DashboardModel: ObservableObject {
     }
 
     func action() {
+        guard !busy else { return }
         if state.issue?.needsLogin == true { sheet = .login }
         else if state.issue == .selectLine { sheet = .lines }
         else if state.issue == .selectMeter { sheet = .meters }
@@ -103,7 +104,15 @@ final class DashboardModel: ObservableObject {
         publish(store.choose(meterID: meter.id, lineID: state.record?.id).viewing(state.displayedID))
     }
 
-    func signOut() { publish(store.disconnect()) }
+    func signOut() {
+        guard !busy, state.issue != .locked else { return }
+        widgetTap = false
+        run {
+            let result = self.store.disconnect()
+            await self.loginProfile.clear()
+            return result
+        }
+    }
 
     private func run(_ operation: @escaping () async -> UsageState) {
         guard !busy else { return }

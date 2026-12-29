@@ -87,8 +87,13 @@ struct PreviewGallery: View {
 struct AboutView: View {
     @ObservedObject var model: DashboardModel
     @State private var confirmReset = false
+    @State private var hasLoginData = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
+
+    private var canReset: Bool {
+        model.state.issue != .locked && (model.state.issue != .signedOut || hasLoginData)
+    }
 
     var body: some View {
         NavigationStack {
@@ -118,6 +123,7 @@ struct AboutView: View {
                     }
                     DisclosureGroup("Confidentialité") {
                         Text("Seuls l’espace client et l’API de YouPrice sont autorisés. L’app ne lit ni votre mot de passe ni votre code de confirmation.")
+                        Text("YouPrice peut reconnaître cet iPhone grâce aux données du site conservées dans l’app. Un code peut toujours être demandé. Pour éviter de ressaisir vos identifiants, utilisez le remplissage automatique d’iOS.")
                         Text("Votre session, vos lignes et vos relevés sont conservés sur cet iPhone et partagés avec le widget. Touchez « Réinitialiser » pour les supprimer et vous déconnecter.")
                         Text("Les services externes sont bloqués. Certaines fonctions du site, comme la réinitialisation du mot de passe avec CAPTCHA, peuvent nécessiter le portail dans votre navigateur.")
                     }
@@ -125,8 +131,13 @@ struct AboutView: View {
                 .listRowBackground(Palette.surface(scheme))
             }
             .scrollContentBackground(.hidden)
+            .task {
+                if model.state.issue == .signedOut {
+                    hasLoginData = await model.loginProfile.hasData()
+                }
+            }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if model.canReset { resetButton }
+                if canReset { resetButton }
             }
             .background(Palette.canvas(scheme))
             .navigationTitle("À propos")
@@ -148,13 +159,13 @@ struct AboutView: View {
         .accessibilityHint("Efface les données locales et vous déconnecte après confirmation.")
         .alert("Réinitialiser YouPrice Conso ?", isPresented: $confirmReset) {
             Button("Réinitialiser", role: .destructive) {
-                guard model.canReset, !model.busy else { return }
+                guard canReset, !model.busy else { return }
                 model.signOut()
                 dismiss()
             }
             Button("Annuler", role: .cancel) {}
         } message: {
-            Text("Cette action vous déconnecte et efface les lignes et leurs relevés de cet iPhone. Votre forfait reste inchangé.")
+            Text("Cette action vous déconnecte et efface les lignes, les relevés et les données de connexion de l’app. YouPrice pourra vous redemander un code. Votre forfait reste inchangé.")
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 16)

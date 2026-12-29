@@ -48,7 +48,7 @@ struct Dashboard: View {
         .onOpenURL { model.open($0) }
         .sheet(item: $model.sheet) { sheet in
             switch sheet {
-            case .login: PortalLogin(onSession: model.connected)
+            case .login: PortalLogin(profile: model.loginProfile, onSession: model.connected)
             case .about: AboutView(model: model)
             case .lines: choices(lines: true)
             case .meters: choices(lines: false)
