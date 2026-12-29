@@ -30,8 +30,9 @@ struct PreviewGallery: View {
         VStack(spacing: 16) {
             ZStack {
                 ForEach(0..<5) { index in
+                    let opacity = (0.55 - Double(index) * 0.09) * (scheme == .dark ? 0.35 : 1)
                     Ellipse()
-                        .stroke(Palette.sky.opacity(0.55 - Double(index) * 0.09), lineWidth: 1.25)
+                        .stroke(Palette.sky.opacity(opacity), lineWidth: 1.25)
                         .frame(height: CGFloat(148 + 16 * index))
                         .scaleEffect(x: 1 + CGFloat(index) * 0.085, y: 1)
                         .rotationEffect(.degrees(-12))
@@ -108,6 +109,7 @@ struct AboutView: View {
                         Text("Maintenez le doigt sur le widget et choisissez « Modifier le widget ». Sélectionnez une ligne pour chaque exemplaire, ou « Ligne de l’app » pour suivre le choix par défaut.")
                     }
                     DisclosureGroup("Jauge de consommation") {
+                        Text("Maintenez le doigt sur le widget, choisissez « Modifier le widget », puis « Jauge ». Sélectionnez « Volume consommé » ou « Volume restant » pour chaque widget. La barre du petit format et l’anneau du format moyen suivent ce choix.")
                         Text("Si le suivi ne précise pas le plafond, Ma conso consulte le détail du forfait YouPrice pour les données en France. Si la limite reste inconnue, saisissez le volume inclus dans « Forfait (Go) » en modifiant le widget.")
                         Text("Cette valeur facultative concerne uniquement ce widget. Vérifiez-la en cas de changement de ligne ou de compteur. Le plafond fourni par YouPrice reste prioritaire.")
                     }
@@ -117,7 +119,7 @@ struct AboutView: View {
                     }
                     DisclosureGroup("Confidentialité") {
                         Text("Seuls l’espace client et l’API de YouPrice sont autorisés. L’app ne lit ni votre mot de passe ni votre code de confirmation.")
-                        Text("Le jeton de session, les lignes et leurs relevés restent dans le trousseau de cet iPhone, partagé avec le widget. Touchez « Réinitialiser » pour les supprimer et vous déconnecter.")
+                        Text("Votre session, vos lignes et vos relevés sont conservés sur cet iPhone et partagés avec le widget. Touchez « Réinitialiser » pour les supprimer et vous déconnecter.")
                         Text("Les services externes sont bloqués. Certaines fonctions du site, comme la réinitialisation du mot de passe avec CAPTCHA, peuvent nécessiter le portail dans votre navigateur.")
                     }
                 }

@@ -1,6 +1,10 @@
 # Ma conso pour YouPrice
 
-Application iPhone indépendante pour iOS 17 ou plus récent. Le widget affiche le volume de données mobiles utilisé, le quota si disponible, la ligne masquée et l’heure du dernier relevé. Le format moyen ajoute le solde en Go. Chaque exemplaire peut suivre une ligne différente.
+Application iPhone indépendante pour iOS 17 ou plus récent. Le widget affiche la ligne masquée, la zone suivie, le volume de données et l’heure du dernier relevé. Chaque exemplaire peut suivre une ligne différente.
+
+Par défaut, la jauge se remplit à mesure que vous consommez des données. Choisissez **Volume restant** pour qu’elle se vide au fil du mois. Ce choix s’applique à la barre du petit widget et à l’anneau du format moyen. Le format moyen affiche aussi l’autre volume à gauche.
+
+Les volumes entre 0 et 1 Go s’affichent en Mo, par exemple « 175 Mo / 20 Go ». À zéro, le widget reprend l’unité du forfait.
 
 ![Petit et moyen widgets en mode clair avec des données d’exemple](Docs/Widgets.png)
 
@@ -16,7 +20,8 @@ Voir l’application avec des données d’exemple en [mode sombre](Docs/Accueil
 4. Dans **Ma conso**, toucher **Se connecter à YouPrice** et s’identifier directement sur le portail. Si YouPrice demande un code, le saisir dans cette même fenêtre. Choisir la ligne active et le compteur souhaités si plusieurs sont proposés.
 5. Sur l’écran d’accueil, maintenir une zone vide, ouvrir la galerie de widgets, chercher **Ma conso** et ajouter le petit ou le moyen format.
 6. Maintenir le doigt sur le widget, toucher **Modifier le widget** puis **Ligne**. Choisir le numéro masqué ou **Ligne de l’app** pour suivre le choix par défaut. Répéter pour chaque widget.
-7. Si la jauge affiche **Forfait à préciser**, renseigner le volume total dans **Forfait (Go)** dans les mêmes réglages. Par exemple, pour une enveloppe de 100 Go dont 37,9 Go consommés, saisir 100. Le widget affichera 62,1 Go restants.
+7. Dans **Jauge**, choisir **Volume consommé** ou **Volume restant**. Pour un forfait de 100 Go dont 37,9 Go consommés, l’anneau du format moyen affiche « 37,9 Go utilisés » ou « 62,1 Go restants ». Le pourcentage reste disponible avec VoiceOver et s’affiche sous la barre du petit format.
+8. Si la jauge affiche **Forfait à préciser**, renseigner le volume total dans **Forfait (Go)** dans les mêmes réglages. Dans l’exemple précédent, saisir 100.
 
 En cas de mise à jour, lancer la nouvelle version de l’app et toucher **Actualiser**. Les widgets existants suivent la ligne par défaut jusqu’à configuration. Si le menu de modification n’apparaît pas, retirer puis ajouter à nouveau le widget sur l’écran d’accueil.
 
@@ -26,6 +31,7 @@ Comparer les Go affichés, le territoire et la ligne avec le suivi YouPrice. Ne 
 
 - **Actualiser** demande un nouveau relevé. Toucher le widget ouvre l’app et déclenche la lecture ou la reconnexion selon la session. iOS garde la main sur le calendrier des actualisations automatiques. Le widget demande un passage après 30 minutes pendant une session active. Chaque ligne dispose d’un cache de 15 minutes pour les actualisations automatiques.
 - **Ligne par défaut** pilote les widgets laissés sur **Ligne de l’app**. Toucher un widget configuré ouvre sa ligne sans modifier la ligne par défaut. Le réglage **Compteur** s’applique à une seule ligne et à tous les widgets qui la suivent. Une nouvelle ligne épinglée commence sur le compteur national s’il est identifiable sans ambiguïté.
+- **Jauge** se règle séparément pour chaque widget, même si plusieurs suivent la même ligne. En cas de dépassement, la jauge de consommation reste pleine et celle du volume restant reste vide. Le solde indique alors les Go de dépassement.
 - **Forfait (Go)** sert uniquement de solution de repli pour cet exemplaire. Un plafond fourni par YouPrice reste prioritaire. Vérifier la valeur en cas de changement de forfait, de ligne ou de zone. L’app conserve les relevés de YouPrice sans y incorporer la valeur manuelle du widget.
 - **Ligne indisponible** signifie que la ligne choisie n’est plus identifiée. Aucun autre numéro ne lui est substitué. Choisir à nouveau la ligne dans les réglages du widget. Une reconnexion après expiration conserve les préférences des lignes toujours actives. Après un effacement volontaire, configurer à nouveau les widgets.
 - **Session expirée** invite à s’identifier de nouveau. La durée dépend de YouPrice. L’app ne prolonge pas un jeton expiré. Elle tient compte de la date d’expiration déclarée, si présente, et des réponses HTTP 401 ou 403.

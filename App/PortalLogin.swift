@@ -41,6 +41,38 @@ enum LoginPolicy {
     })();
     """
 
+    // The portal clips the form to one screen. Let it grow when the keyboard
+    // reduces the viewport. A 16 px minimum prevents focus zoom without disabling pinch.
+    static let loginLayout = """
+    (() => {
+      const style = document.createElement('style');
+      style.textContent = `
+        header.login, header.login .content.login {
+          height: auto !important;
+          min-height: 100dvh;
+        }
+        header.login input, header.login textarea, header.login select {
+          font-size: max(16px, 1em) !important;
+        }
+      `;
+      document.head.append(style);
+      const revealField = () => {
+        const field = document.activeElement;
+        if (!field?.matches('header.login :is(input, textarea, select)')) return;
+        const viewport = window.visualViewport;
+        if (viewport.scale !== 1) return;
+        const rect = field.getBoundingClientRect();
+        if (rect.top >= viewport.offsetTop && rect.bottom <= viewport.offsetTop + viewport.height) return;
+        field.scrollIntoView({
+          block: 'center', inline: 'nearest',
+          behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
+        });
+      };
+      document.addEventListener('focusin', () => requestAnimationFrame(revealField));
+      window.visualViewport.addEventListener('resize', revealField);
+    })();
+    """
+
     static let readSession = """
     (() => {
       if (location.origin !== '\(PortalClient.origin)' ||
@@ -84,9 +116,12 @@ final class LoginBrowser: NSObject, ObservableObject, WKNavigationDelegate {
         }
         content.addUserScript(WKUserScript(source: LoginPolicy.constrainPage, injectionTime: .atDocumentStart,
                                            forMainFrameOnly: true, in: .defaultClient))
+        content.addUserScript(WKUserScript(source: LoginPolicy.loginLayout, injectionTime: .atDocumentEnd,
+                                           forMainFrameOnly: true, in: .defaultClient))
         let view = WKWebView(frame: .zero, configuration: config)
         view.navigationDelegate = self
         view.allowsLinkPreview = false
+        view.scrollView.keyboardDismissMode = .interactive
         webView = view
         view.load(URLRequest(url: LoginPolicy.loginURL, timeoutInterval: 25))
         // Angular updates history without a full navigation. Observe the completed route
@@ -200,6 +235,7 @@ struct PortalLogin: View {
             .navigationBarTitleDisplayMode(.inline)
         }
         .preferredColorScheme(.light)
+        .presentationContentInteraction(.scrolls)
         .tint(Palette.link)
         .task(id: attempt) { await browser.run(onSession: onSession) }
         .onDisappear { browser.stop() }

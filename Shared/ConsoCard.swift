@@ -34,12 +34,86 @@ enum Palette {
     }
 }
 
-extension Double {
-    var gigabytesText: String {
-        guard isFinite, self >= 0 else { return "—" }
-        if self > 0 && self < 0.01 { return "< 0,01 Go" }
-        let value = formatted(.number.locale(Locale(identifier: "fr_FR")).precision(.fractionLength(0...2)))
-        return value + " Go"
+/// Les calculs restent en Go. À zéro, garder l’unité du forfait.
+struct DisplayVolume {
+    let amount: Double
+    let unit: String
+
+    init(_ gigabytes: Double, limitGB: Double? = nil) {
+        let reference = gigabytes == 0 ? (limitGB ?? 0) : gigabytes
+        let inMegabytes = reference > 0 && reference < 1
+        amount = inMegabytes ? gigabytes * 1_000 : gigabytes
+        unit = inMegabytes ? "Mo" : "Go"
+    }
+
+    var number: String {
+        if amount > 0 && amount < 0.01 { return "< 0,01" }
+        return amount.formatted(.number.locale(Locale(identifier: "fr_FR")).precision(.fractionLength(0...2)))
+    }
+
+    var text: String {
+        guard amount.isFinite, amount >= 0 else { return "—" }
+        return number + " " + unit
+    }
+}
+
+enum GaugeMode: String, CaseIterable, Sendable {
+    case used, remaining
+
+    var other: Self { self == .used ? .remaining : .used }
+
+    func volumeLabel(for gigabytes: Double) -> String {
+        // Accorder le libellé avec le nombre affiché, y compris après une soustraction.
+        label(for: (DisplayVolume(gigabytes).amount * 100).rounded() / 100)
+    }
+
+    func label(for amount: Double) -> String {
+        switch self {
+        case .used: amount < 2 ? "utilisé" : "utilisés"
+        case .remaining: amount < 2 ? "restant" : "restants"
+        }
+    }
+}
+
+/// Les deux formats partagent la même définition du volume et de la part affichés.
+struct UsageQuota {
+    let usedGB: Double
+    let limitGB: Double
+
+    init?(_ meter: UsageMeter) {
+        guard let limit = meter.limitGB, limit.isFinite, limit > 0,
+              meter.usedGB.isFinite, meter.usedGB >= 0 else { return nil }
+        limitGB = limit
+        usedGB = meter.usedGB
+    }
+
+    var isOver: Bool { usedGB > limitGB }
+    var limitText: String { DisplayVolume(limitGB).text }
+
+    func reading(for mode: GaugeMode) -> (value: Double, label: String) {
+        if mode == .remaining && isOver { return (usedGB - limitGB, "de plus") }
+        let value = mode == .used ? usedGB : limitGB - usedGB
+        return (value, mode.volumeLabel(for: value))
+    }
+
+    func fraction(for mode: GaugeMode) -> Double {
+        // En dépassement, l’excédent affiché ne remplit pas la jauge du solde.
+        let value = mode == .used ? usedGB : limitGB - usedGB
+        return min(max(value / limitGB, 0), 1)
+    }
+
+    func percentage(for mode: GaugeMode) -> String {
+        let fraction = fraction(for: mode)
+        // Un arrondi ne doit pas faire croire que le forfait est intact ou épuisé.
+        if fraction > 0 && fraction < 0.01 { return "< 1 %" }
+        if fraction > 0.99 && fraction < 1 { return "> 99 %" }
+        return "\(Int((fraction * 100).rounded())) %"
+    }
+
+    func usageLabel(for mode: GaugeMode) -> String {
+        if isOver { return "Dépassement" }
+        let count = (fraction(for: mode) * 100).rounded()
+        return "\(percentage(for: mode)) \(mode.label(for: count))"
     }
 }
 
@@ -48,6 +122,7 @@ struct ConsoCard: View {
     let snapshot: WidgetSnapshot
     let date: Date
     let compact: Bool
+    var gaugeMode: GaugeMode = .used
 
     @Environment(\.widgetRenderingMode) private var renderingMode
     @Environment(\.redactionReasons) private var redaction
@@ -55,56 +130,90 @@ struct ConsoCard: View {
 
     struct Background: View {
         @Environment(\.colorScheme) private var scheme
+        @Environment(\.widgetRenderingMode) private var renderingMode
 
-        var body: some View { scheme == .dark ? Palette.deepBlue : Palette.blue }
+        var body: some View {
+            if scheme == .dark {
+                Palette.deepBlue
+            } else {
+                renderingMode == .fullColor ? Palette.mist : Palette.blue
+            }
+        }
     }
 
     static var background: some View { Background() }
 
-    private var foreground: Color {
-        renderingMode == .fullColor && scheme == .light ? Palette.midnight : .white
-    }
+    private var isLight: Bool { renderingMode == .fullColor && scheme == .light }
+    private var foreground: Color { isLight ? .black : .white }
+    private var gaugeFill: Color { isLight ? Palette.link : .white }
+    private var captionWeight: Font.Weight { isLight ? .semibold : .medium }
+    private var labelWeight: Font.Weight { isLight ? .bold : .semibold }
+
     private var accent: Color {
         guard renderingMode == .fullColor else { return .white }
-        return scheme == .dark ? Palette.sky : Palette.ink
+        return isLight ? foreground : Palette.sky
     }
     private var secondary: Color {
         guard renderingMode == .fullColor else { return .white.opacity(0.82) }
-        return scheme == .dark ? Palette.mist : Palette.ink
+        return isLight ? foreground : Palette.mist
     }
     private var track: Color {
         guard renderingMode == .fullColor else { return .white.opacity(0.2) }
-        return scheme == .dark ? Palette.sky.opacity(0.28) : Palette.mist.opacity(0.50)
+        return scheme == .dark ? Palette.sky.opacity(0.28) : Palette.sky
     }
     private var badge: Color {
         guard renderingMode == .fullColor else { return .white.opacity(0.1) }
-        return scheme == .dark ? Palette.blue.opacity(0.16) : Palette.sky
+        return scheme == .dark ? Palette.sky.opacity(0.17) : .white
     }
     private var warning: Color {
         guard renderingMode == .fullColor else { return .white }
-        return scheme == .dark ? Color(red: 1, green: 0.8, blue: 0.55) : Palette.midnight
+        return isLight ? foreground : Color(red: 1, green: 0.8, blue: 0.55)
+    }
+
+    private var quota: UsageQuota? { snapshot.meter.flatMap(UsageQuota.init) }
+    private var hasRing: Bool { !compact && quota != nil }
+
+    private var notice: String? {
+        snapshot.issue?.shortTitle ?? (snapshot.isStale(at: date) ? "À actualiser" : nil)
+    }
+
+    private var showDay: Bool {
+        guard let stamp = snapshot.updatedAt else { return true }
+        return notice != nil || !Calendar.current.isDate(stamp, inSameDayAs: date)
+    }
+
+    // Garder de la place pour la date et l’alerte sur les relevés anciens.
+    private var titleSize: CGFloat {
+        if hasRing { return showDay ? 15 : 16 }
+        if isLight && !showDay { return compact ? 13.5 : 16 }
+        return compact ? 12.5 : 14
+    }
+
+    private var statusSize: CGFloat {
+        if isLight && !showDay { return compact ? 12 : 13.5 }
+        return compact ? 11 : 12
     }
 
     var body: some View {
         GeometryReader { geo in
-            let inset: CGFloat = geo.size.height < 155 ? 12 : 16
-            let side = min(geo.size.height - 2 * inset, geo.size.width * 0.355)
+            let inset: CGFloat = geo.size.height < 155 ? 12 : (isLight ? 14 : 16)
+            let side = max(0, min(geo.size.height - 2 * inset, geo.size.width * (hasRing ? 0.37 : 0.35)))
             HStack(spacing: inset) {
-                if !compact {
-                    symbol.frame(width: side, height: side)
-                }
                 VStack(alignment: .leading, spacing: 0) {
-                    header
+                    header(width: geo.size.width)
                     Spacer(minLength: 3)
                     if let meter = snapshot.meter {
                         reading(meter)
                         Spacer(minLength: 3)
-                        status
+                        status(width: geo.size.width)
                     } else {
                         prompt(snapshot.issue ?? .signedOut)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                if !compact {
+                    symbol.frame(width: side, height: side)
+                }
             }
             .padding(inset)
             .foregroundStyle(foreground)
@@ -116,88 +225,128 @@ struct ConsoCard: View {
         .privacySensitive()
     }
 
-    private var header: some View {
-        HStack(spacing: 0) {
-            if snapshot.lineLabel == nil {
+    private func header(width: CGFloat) -> some View {
+        HStack(spacing: compact ? 4 : 6) {
+            let line = snapshot.lineLabel
+            let suffix = (line ?? "").drop(while: { $0 == "•" || $0 == " " })
+            // Laisser assez de place quand deux lignes ont les mêmes quatre derniers chiffres.
+            let longNumber = line?.hasPrefix("•") == true && suffix.count > 5
+            let narrow = compact || width < 320
+            let tight = narrow && longNumber
+            let showSignal = line == nil || (!narrow && !longNumber)
+            let enlarged = isLight && !tight
+            let brandSize: CGFloat = (compact ? 11 : 13) + (enlarged ? 1 : 0)
+            let numberSize: CGFloat = (compact ? 10.5 : 11.5) + (enlarged ? 1.5 : 0)
+            if showSignal {
                 Image(systemName: "cellularbars")
-                    .foregroundStyle(accent)
+                    .font(.system(size: compact ? 9 : 11, weight: .bold))
+                    .foregroundStyle(isLight ? Palette.blue : accent)
                     .widgetAccentable()
-                    .padding(.trailing, 4)
                     .accessibilityHidden(true)
             }
             Text("YouPrice")
-                .bold()
+                .font(.system(size: brandSize, weight: .bold))
                 .foregroundStyle(accent)
                 .fixedSize()
-            if let line = snapshot.lineLabel {
-                let suffix = line.drop(while: { $0 == "•" || $0 == " " })
-                let display = compact && line.hasPrefix("•") ? "••• \(suffix)" : line
-                let grouped = display.replacing(" ", with: "\u{2009}")
-                Text("\(Image(systemName: "phone.fill")) \(grouped)")
-                    .font(.system(size: compact ? (suffix.count > 5 ? 9.5 : 11) : 13, weight: .medium))
-                    .monospacedDigit()
-                    .minimumScaleFactor(0.65)
-                    .foregroundStyle(secondary)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .padding(.leading, 5)
-                    .accessibilityLabel(line.hasPrefix("•")
-                        ? "Numéro de téléphone masqué, se terminant par \(suffix)" : line)
-            } else {
-                Spacer()
+            if let line {
+                let masked = line.hasPrefix("•")
+                let mask = tight ? "" : "•• "
+                let display = (masked ? mask + suffix : line).replacing(" ", with: "\u{2009}")
+                HStack(spacing: 3) {
+                    if masked {
+                        Image(systemName: "phone.fill")
+                            .font(.system(size: numberSize * 0.82, weight: .semibold))
+                    }
+                    Text(display)
+                        .monospacedDigit()
+                        .font(.system(size: numberSize, weight: labelWeight))
+                        .truncationMode(.head)
+                        .minimumScaleFactor(0.65)
+                }
+                .foregroundStyle(secondary)
+                .padding(.horizontal, tight ? 3 : (compact ? 5 : 6))
+                .padding(.vertical, 3)
+                .background(badge, in: Capsule())
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(masked ? "Numéro de téléphone masqué, se terminant par \(suffix)" : line)
             }
         }
-        .font(.system(size: compact ? 11 : 14, weight: .medium))
+    }
+
+    private func volume(_ value: DisplayVolume, size: CGFloat, unitScale: CGFloat = 0.58) -> Text {
+        guard value.amount.isFinite, value.amount >= 0 else { return Text("—") }
+        let number = Text(value.number)
+            .font(.system(size: size, weight: .bold, design: .rounded))
+        let suffix = Text(" " + value.unit)
+            .font(.system(size: size * unitScale, weight: .bold, design: .rounded))
+        return Text("\(number)\(suffix)")
     }
 
     private func reading(_ meter: UsageMeter) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(meter.shortTitle)
-                .font(.system(size: compact ? 12 : 14, weight: .medium))
-                .foregroundStyle(secondary)
+        VStack(alignment: .leading, spacing: hasRing && !showDay ? 4 : 1) {
+            Text(meter.shortTitle.replacing(" (", with: "\u{00a0}("))
+                .font(.system(size: titleSize, weight: hasRing ? .bold : captionWeight))
+                .foregroundStyle(hasRing ? foreground : secondary)
+                .lineLimit(2)
                 .truncationMode(.middle)
-            let used = Text(meter.usedGB.gigabytesText)
-                .font(.system(size: compact ? 23 : 29, weight: .bold, design: .rounded))
-            let total = Text(meter.limitGB.map { " / " + $0.gigabytesText } ?? " utilisés")
-                .font(.system(size: compact ? 14 : 16, weight: .semibold, design: .rounded))
-                .foregroundColor(secondary)
-            Text("\(used)\(total)")
-                .minimumScaleFactor(0.53)
-                .accessibilityLabel("Consommation \(meter.usedGB.gigabytesText)\(meter.limitGB.map { " sur " + $0.gigabytesText } ?? "")")
-            if compact, let limit = meter.limitGB, limit > 0 {
-                gauge(meter, limit: limit).frame(height: 12).padding(.top, 4)
+
+            if let quota {
+                amounts(quota)
+            } else {
+                amount(DisplayVolume(meter.usedGB), suffix: GaugeMode.used.volumeLabel(for: meter.usedGB))
+            }
+            if compact, let quota {
+                usageBar(quota)
+                    .frame(height: 7)
+                    .padding(.top, showDay ? 2 : 6)
             } else if compact && snapshot.issue == nil {
                 Label("Forfait à préciser", systemImage: "slider.horizontal.3")
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.system(size: 11, weight: captionWeight))
                     .foregroundStyle(accent)
+            }
+        }
+    }
+
+    private func amount(_ value: DisplayVolume, suffix: String) -> some View {
+        let number = volume(value, size: compact ? 33 : 38)
+        let detail = Text(" " + suffix)
+            .font(.system(size: compact ? 13 : (isLight ? 17 : 16), weight: labelWeight, design: .rounded))
+            .foregroundColor(secondary)
+        return Text("\(number)\(detail)").minimumScaleFactor(0.42)
+    }
+
+    @ViewBuilder private func amounts(_ quota: UsageQuota) -> some View {
+        let mode = compact ? gaugeMode : gaugeMode.other
+        let (gigabytes, label) = quota.reading(for: mode)
+        let value = DisplayVolume(gigabytes, limitGB: quota.limitGB)
+        if compact && !showDay && (!quota.isOver || mode == .used) {
+            amount(value, suffix: "/ " + quota.limitText)
+                .accessibilityLabel("\(value.text) \(label) sur \(quota.limitText)")
+        } else {
+            if compact {
+                amount(value, suffix: label)
+            } else {
+                Text("\(value.text) \(label)")
+                    .font(.system(size: showDay ? 14 : 15, weight: .medium))
+                    .foregroundStyle(isLight ? Palette.ink : secondary)
+            }
+            if showDay || compact {
+                Text("Forfait \(quota.limitText)")
+                    .font(.system(size: statusSize, weight: captionWeight))
+                    .foregroundStyle(secondary)
             }
         }
     }
 
     @ViewBuilder private var symbol: some View {
-        if let meter = snapshot.meter, let limit = meter.limitGB, limit > 0 {
-            let over = meter.usedGB > limit
-            ZStack {
-                gauge(meter, limit: limit)
-                VStack(spacing: 1) {
-                    Text(abs(limit - meter.usedGB).gigabytesText)
-                        .font(.system(size: 21, weight: .bold, design: .rounded))
-                        .minimumScaleFactor(0.5)
-                    Text(over ? "de plus" : "restants")
-                        .font(.system(size: 12, weight: .medium))
-                }
-                .foregroundStyle(over ? warning : accent)
-                .padding(.horizontal, 19)
-                Image(systemName: over ? "exclamationmark.triangle.fill" : "arrow.up.arrow.down")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(over ? warning : secondary)
-                    .frame(maxHeight: .infinity, alignment: .bottom)
-                    .accessibilityHidden(true)
-            }
+        if let quota {
+            gaugeRing(quota)
         } else if snapshot.meter != nil && snapshot.issue == nil {
             VStack(spacing: 6) {
                 Image(systemName: "slider.horizontal.3").font(.title2)
                 Text("Forfait à préciser")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 13, weight: labelWeight))
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
                     .padding(.horizontal, 12)
@@ -228,51 +377,94 @@ struct ConsoCard: View {
         }
     }
 
-    private func gauge(_ meter: UsageMeter, limit: Double) -> some View {
-        // SwiftUI masque le texte privé, mais il faut aussi masquer le niveau de la jauge.
-        let progress = redaction.isEmpty ? min(max(meter.usedGB / limit, 0), 1) : 0
-        let count = compact ? 27 : 36
-        let filled = Int((Double(count) * progress).rounded())
-        let color = meter.usedGB > limit ? warning : foreground
+    private func usageBar(_ quota: UsageQuota) -> some View {
+        // La confidentialité de SwiftUI masque les textes, pas les formes des jauges.
+        let progress = redaction.isEmpty ? quota.fraction(for: gaugeMode) : 0
         return GeometryReader { geo in
-            let width = geo.size.width
-            let height = geo.size.height
-            let step = width / CGFloat(count)
-            ZStack {
-                ForEach(0..<count, id: \.self) { i in
-                    Capsule()
-                        .fill(i < filled ? color : track)
-                        .frame(width: compact ? step * 0.67 : width * 0.037,
-                               height: compact ? height : height * 0.096)
-                        .offset(x: compact ? (CGFloat(i) + 0.5) * step - width / 2 : 0,
-                                y: compact ? 0 : -height * 0.451)
-                        .rotationEffect(.degrees(compact ? 0 : -150 + 300 * Double(i) / Double(count - 1)))
-                        .widgetAccentable(i < filled)
-                }
+            ZStack(alignment: .leading) {
+                Rectangle().fill(track)
+                Capsule()
+                    .fill(quota.isOver ? warning : gaugeFill)
+                    .frame(width: geo.size.width * progress)
+                    .widgetAccentable()
             }
-            .frame(width: width, height: height)
+            .clipShape(Capsule())
         }
         .accessibilityHidden(true)
     }
 
-    private var status: some View {
-        let notice = snapshot.issue?.shortTitle ?? (snapshot.isStale(at: date) ? "À actualiser" : nil)
-        return VStack(alignment: .leading, spacing: 1) {
+    private func gaugeRing(_ quota: UsageQuota) -> some View {
+        let progress = redaction.isEmpty ? quota.fraction(for: gaugeMode) : 0
+        let (gigabytes, label) = quota.reading(for: gaugeMode)
+        let value = DisplayVolume(gigabytes, limitGB: quota.limitGB)
+        let over = redaction.isEmpty && quota.isOver
+        return GeometryReader { geo in
+            let side = geo.size.width
+            let stroke = side * 0.085
+            ZStack {
+                Circle().stroke(track, lineWidth: stroke)
+                if progress > 0 {
+                    // Déduire les deux bouts arrondis pour ne pas fermer l’anneau avant 100 %.
+                    let cap = progress == 1 ? 0 : min(progress * 0.49, stroke / (2 * .pi * (side - stroke)))
+                    Circle()
+                        .trim(from: cap, to: progress - cap)
+                        .stroke(over ? warning : gaugeFill, style: StrokeStyle(lineWidth: stroke, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                        .widgetAccentable()
+                }
+                VStack(spacing: 0) {
+                    if over {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 14, weight: .bold))
+                    }
+                    volume(value, size: side * 0.26, unitScale: 0.7)
+                        .minimumScaleFactor(0.4)
+                        .foregroundStyle(over ? warning : foreground)
+                    Text(label)
+                        .font(.system(size: 14, weight: .semibold))
+                }
+                .foregroundStyle(over ? warning : secondary)
+                .padding(.horizontal, stroke * 1.25)
+            }
+            .padding(stroke / 2)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(value.text) \(label)")
+        .accessibilityValue(quota.isOver ? "Dépassement" : quota.percentage(for: gaugeMode))
+    }
+
+    private func status(width: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
             if let notice {
-                Label(notice, systemImage: "exclamationmark.triangle.fill")
-                    .fontWeight(.semibold)
+                Text("\(Image(systemName: "exclamationmark.triangle.fill")) \(notice)")
+                    .fontWeight(labelWeight)
                     .foregroundStyle(warning)
             }
-            if let stamp = snapshot.updatedAt {
-                let sameDay = Calendar.current.isDate(stamp, inSameDayAs: date)
-                let time = stamp.formatted(.dateTime.locale(Locale(identifier: "fr_FR")).hour().minute())
-                let day = stamp.formatted(.dateTime.day(.twoDigits).month(.twoDigits).locale(Locale(identifier: "fr_FR")))
-                Label(sameDay && notice == nil ? time : "\(day) \(time)", systemImage: "clock")
-                    .monospacedDigit()
+            HStack(spacing: isLight ? 7 : 4) {
+                if let quota, !showDay {
+                    Text(compact ? quota.usageLabel(for: gaugeMode) : "Forfait " + quota.limitText)
+                        .fontWeight(compact ? labelWeight : .medium)
+                        .foregroundStyle(quota.isOver && redaction.isEmpty ? warning : accent)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if let stamp = snapshot.updatedAt {
+                    let time = stamp.formatted(.dateTime.locale(Locale(identifier: "fr_FR")).hour().minute())
+                    let day = stamp.formatted(.dateTime.day(.twoDigits).month(.twoDigits).locale(Locale(identifier: "fr_FR")))
+                    HStack(spacing: 4) {
+                        if showDay || (compact ? !isLight : width >= 292) {
+                            Image(systemName: "clock")
+                        }
+                        Text(showDay ? "\(day) \(time)" : time).monospacedDigit()
+                    }
+                    .fontWeight(.medium)
+                    .foregroundStyle(isLight ? Palette.ink : secondary)
+                    .fixedSize()
+                    .accessibilityElement(children: .ignore)
                     .accessibilityLabel(Text("Relevé du \(stamp.formatted(date: .abbreviated, time: .shortened))"))
+                }
             }
         }
-        .font(.system(size: compact ? 11 : 12, weight: .medium))
+        .font(.system(size: statusSize, weight: captionWeight))
         .foregroundStyle(secondary)
     }
 
@@ -285,7 +477,7 @@ struct ConsoCard: View {
             Text(issue.actionLabel)
             Image(systemName: "arrow.up.right").accessibilityHidden(true)
         }
-        .font(.system(size: compact ? 13 : 15, weight: .semibold))
+        .font(.system(size: compact ? 13 : 15, weight: labelWeight))
         .foregroundStyle(accent)
         .widgetAccentable()
     }

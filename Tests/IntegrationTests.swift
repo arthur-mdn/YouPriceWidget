@@ -69,6 +69,8 @@ final class IntegrationTests: XCTestCase {
         XCTAssertEqual(result.map(\.title), meters.map(\.title))
         XCTAssertEqual(result.map(\.usedGB), meters.map(\.usedGB))
         XCTAssertEqual(result.map(\.limitGB), [0.5, nil])
+        XCTAssertEqual(DisplayVolume(try XCTUnwrap(result.first?.usedGB)).text, "175 Mo")
+        XCTAssertEqual(DisplayVolume(try XCTUnwrap(result.first?.limitGB)).text, "500 Mo")
     }
 
     func testNoExtraRequestsForUnknownMixedDuplicateOrAlreadyCappedMeters() async {
@@ -101,9 +103,61 @@ final class IntegrationTests: XCTestCase {
         }
         let meter = try XCTUnwrap(result.first)
         XCTAssertEqual(meter.shortTitle, "Internet en France")
-        let limit = try XCTUnwrap(meter.limitGB)
-        XCTAssertEqual(meter.usedGB / limit, 0.379, accuracy: 1e-8)
-        XCTAssertEqual(limit - meter.usedGB, 62.1, accuracy: 1e-8)
+        let quota = try XCTUnwrap(UsageQuota(meter))
+        XCTAssertEqual(quota.limitGB, 100)
+        XCTAssertEqual(quota.fraction(for: .used), 0.379, accuracy: 1e-8)
+        XCTAssertEqual(quota.usageLabel(for: .used), "38 % utilisés")
+        XCTAssertEqual(quota.reading(for: .used).value, 37.9, accuracy: 1e-8)
+        XCTAssertEqual(quota.reading(for: .used).label, "utilisés")
+        XCTAssertEqual(quota.fraction(for: .remaining), 0.621, accuracy: 1e-8)
+        XCTAssertEqual(quota.usageLabel(for: .remaining), "62 % restants")
+        XCTAssertEqual(quota.reading(for: .remaining).value, 62.1, accuracy: 1e-8)
+        XCTAssertEqual(quota.reading(for: .remaining).label, "restants")
+    }
+
+    func testWidgetVolumeUnitsAndAgreement() throws {
+        XCTAssertEqual(DisplayVolume(0, limitGB: 20).text, "0 Go")
+        XCTAssertEqual(DisplayVolume(0, limitGB: 0.5).text, "0 Mo")
+        XCTAssertEqual(DisplayVolume(0.000_001).text, "< 0,01 Mo")
+        XCTAssertEqual(DisplayVolume(0.000_5).text, "0,5 Mo")
+        XCTAssertEqual(DisplayVolume(0.999).text, "999 Mo")
+        XCTAssertEqual(DisplayVolume(1.0).text, "1 Go")
+        XCTAssertEqual(DisplayVolume(8.6).text, "8,6 Go")
+        XCTAssertEqual(DisplayVolume(Double.nan).text, "—")
+        XCTAssertEqual(GaugeMode.used.volumeLabel(for: 0.001), "utilisé")
+        XCTAssertEqual(GaugeMode.used.volumeLabel(for: 0.175), "utilisés")
+        let meter = UsageMeter(id: "fr", title: "France", usedGB: 19.998, limitGB: 20)
+        let quota = try XCTUnwrap(UsageQuota(meter))
+        let remaining = quota.reading(for: .remaining)
+        XCTAssertEqual(DisplayVolume(remaining.value).text, "2 Mo")
+        XCTAssertEqual(remaining.label, "restants")
+        XCTAssertEqual(quota.usageLabel(for: .remaining), "< 1 % restant")
+    }
+
+    func testWidgetDistinguishesNearlyEmptyAndExceededAllowances() throws {
+        func quota(_ used: Double, limit: Double? = 20) -> UsageQuota? {
+            UsageQuota(UsageMeter(id: "fr", title: "France", usedGB: used, limitGB: limit))
+        }
+        XCTAssertNil(quota(5, limit: nil))
+        XCTAssertNil(quota(5, limit: 0))
+        XCTAssertEqual(quota(0)?.usageLabel(for: .used), "0 % utilisé")
+        XCTAssertEqual(quota(0)?.usageLabel(for: .remaining), "100 % restants")
+        XCTAssertEqual(quota(0.001)?.usageLabel(for: .used), "< 1 % utilisé")
+        XCTAssertEqual(quota(0.001)?.usageLabel(for: .remaining), "> 99 % restants")
+        XCTAssertEqual(quota(19.999)?.usageLabel(for: .used), "> 99 % utilisés")
+        XCTAssertEqual(quota(19.999)?.usageLabel(for: .remaining), "< 1 % restant")
+        XCTAssertEqual(quota(20)?.usageLabel(for: .used), "100 % utilisés")
+        XCTAssertEqual(quota(20)?.usageLabel(for: .remaining), "0 % restant")
+        XCTAssertEqual(quota(20)?.reading(for: .remaining).value, 0)
+
+        let over = try XCTUnwrap(quota(20.3))
+        XCTAssertEqual(over.fraction(for: .used), 1)
+        XCTAssertEqual(over.fraction(for: .remaining), 0)
+        XCTAssertEqual(over.usageLabel(for: .used), "Dépassement")
+        XCTAssertEqual(over.usageLabel(for: .remaining), "Dépassement")
+        XCTAssertEqual(over.reading(for: .used).value, 20.3)
+        XCTAssertEqual(DisplayVolume(over.reading(for: .remaining).value).text, "300 Mo")
+        XCTAssertEqual(over.reading(for: .remaining).label, "de plus")
     }
 
     func testPlanLookupFailuresAndAmbiguitiesPreserveTheReading() async {
@@ -160,6 +214,50 @@ final class IntegrationTests: XCTestCase {
                     "https://example.org@espace-client.youprice.fr/", "data:text/html,test"] {
             XCTAssertFalse(LoginPolicy.permits(URL(string: url)))
         }
+    }
+
+    @MainActor
+    func testLoginFieldsStayReadableAndReachableInShortViewport() async throws {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        config.userContentController.addUserScript(WKUserScript(source: LoginPolicy.loginLayout,
+            injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
+        let view = WKWebView(frame: CGRect(x: 0, y: 80, width: 375, height: 240), configuration: config)
+        let window = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.keyWindow)
+        window.addSubview(view)
+        defer { view.removeFromSuperview() }
+        view.loadHTMLString("""
+            <!doctype html>
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <style>
+              header.login, .content.login { height: 100vh; }
+              header.login { overflow: hidden; }
+              input { font-size: 11px; }
+            </style>
+            <header class="login"><div class="content login">
+              <form style="padding: 380px 0"><input type="email"><input type="password"></form>
+            </div></header>
+            """, baseURL: LoginPolicy.loginURL)
+        for _ in 0..<100 {
+            try await Task.sleep(for: .milliseconds(50))
+            if !view.isLoading { break }
+        }
+        let belowFold = try await view.evaluateJavaScript("""
+            const field = document.querySelector('input[type=password]');
+            field.getBoundingClientRect().top > window.innerHeight
+            """)
+        XCTAssertEqual(belowFold as? Bool, true)
+        _ = try await view.evaluateJavaScript("field.focus(); true")
+        for _ in 0..<40 {
+            try await Task.sleep(for: .milliseconds(50))
+            let visible = try await view.evaluateJavaScript("""
+                document.activeElement === field && window.visualViewport.scale === 1 &&
+                  parseFloat(getComputedStyle(field).fontSize) >= 16 && window.scrollY > 0 &&
+                  field.getBoundingClientRect().top >= 0 && field.getBoundingClientRect().bottom <= window.innerHeight
+                """)
+            if visible as? Bool == true { return }
+        }
+        XCTFail("Le champ doit rester à échelle normale et devenir visible dès le focus.")
     }
 
     @MainActor

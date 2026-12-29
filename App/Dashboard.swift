@@ -78,7 +78,7 @@ struct Dashboard: View {
             VStack(spacing: 15) {
                 primaryButton("Se connecter à YouPrice", icon: "arrow.up.right")
                 Label {
-                    Text("Session dans le trousseau de cet iPhone.\nConnexion directe à YouPrice.")
+                    Text("Connexion directe à YouPrice.\nVotre session reste sur cet iPhone.")
                         .fixedSize(horizontal: false, vertical: true)
                 } icon: { Image(systemName: "lock.shield") }
                     .font(.footnote.weight(.medium)).foregroundStyle(Palette.caption(scheme))
@@ -96,7 +96,14 @@ struct Dashboard: View {
                         .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
                 }
             }
-            if let issue = state.issue {
+            if state.issue == .selectLine {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Quelle ligne suivre ?").font(.title2.bold())
+                    Text("Vous pourrez choisir une autre ligne pour chaque widget.")
+                        .foregroundStyle(Palette.caption(scheme))
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            } else if let issue = state.issue {
                 VStack(alignment: .leading, spacing: 6) {
                     Label(issue.shortTitle, systemImage: issue.needsLogin ? "lock" : "info.circle")
                         .font(.headline)
@@ -140,7 +147,7 @@ struct Dashboard: View {
             Spacer(minLength: 8)
             if state.issue == .lineUnavailable {
                 primaryButton("Revenir à la ligne par défaut", icon: "arrow.uturn.left")
-            } else {
+            } else if state.issue != .selectLine {
                 primaryButton(state.issue?.actionLabel ?? "Actualiser", icon: state.issue?.needsLogin == true ? "lock.open" : "arrow.clockwise")
             }
         }
@@ -173,7 +180,11 @@ struct Dashboard: View {
                     Text(value).font(.headline)
                 }
                 Spacer()
-                Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(accent)
+                if model.busy && state.issue == .selectLine {
+                    ProgressView().accessibilityLabel("Chargement de la ligne")
+                } else {
+                    Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(accent)
+                }
             }.padding(.vertical, 14).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -186,14 +197,17 @@ struct Dashboard: View {
                     ForEach(state.lines, id: \.self) { line in
                         Button { model.choose(line: line) } label: {
                             HStack {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(line).monospacedDigit().privacySensitive()
-                                    Text("Widget · \(state.label(for: line))").font(.caption).foregroundStyle(Palette.caption(scheme))
-                                }
+                                Text(UsageState.formattedLine(line)).monospacedDigit().privacySensitive()
                                 Spacer()
+                                if let alias = state.lineAlias(for: line) {
+                                    Text(alias).font(.subheadline).foregroundStyle(Palette.caption(scheme))
+                                }
                                 if state.line == line { Image(systemName: "checkmark") }
                             }
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                         }
+                        .accessibilityAddTraits(state.line == line ? .isSelected : [])
                     }
                     .listRowBackground(Palette.surface(scheme))
                 } else {
@@ -202,7 +216,8 @@ struct Dashboard: View {
                             HStack {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(meter.selectorTitle).font(.headline)
-                                    Text(meter.usedGB.gigabytesText + (meter.limitGB.map { " / " + $0.gigabytesText } ?? ""))
+                                    let used = DisplayVolume(meter.usedGB, limitGB: meter.limitGB)
+                                    Text(used.text + (meter.limitGB.map { " / " + DisplayVolume($0).text } ?? ""))
                                         .font(.subheadline).foregroundStyle(Palette.caption(scheme))
                                 }
                                 Spacer()

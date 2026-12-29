@@ -17,7 +17,7 @@ enum PortalError: String, Codable, Error, Sendable {
         case .selectLine: "Ligne à choisir"
         case .selectMeter: "Compteur à choisir"
         case .locked: "iPhone verrouillé"
-        case .storage: "Trousseau indisponible"
+        case .storage: "Session inaccessible"
         }
     }
 
@@ -46,7 +46,7 @@ enum PortalError: String, Codable, Error, Sendable {
         case .selectLine: "Choisissez la ligne à suivre par défaut."
         case .selectMeter: "Choisissez les données à afficher sur le widget."
         case .locked: "Déverrouillez votre iPhone après le redémarrage pour accéder au relevé."
-        case .storage: "Impossible de lire ou d’enregistrer la session. Vérifiez le partage du trousseau entre l’app et le widget."
+        case .storage: "L’app n’a pas pu lire ou enregistrer votre session sur cet iPhone. Réessayez dans un instant."
         }
     }
 
@@ -244,16 +244,32 @@ struct UsageState: Codable, Sendable {
         accountIssue = .expired
     }
 
-    func label(for number: String) -> String {
-        if lines.contains(where: { $0 != number && $0.suffix(6) == number.suffix(6) }),
-           let index = lines.firstIndex(of: number) {
-            return "Ligne \(index + 1)"
-        }
-        let collision = lines.contains { $0 != number && $0.suffix(4) == number.suffix(4) }
-        let digits = String(number.suffix(collision ? 6 : 4))
-        let pairs = stride(from: 0, to: digits.count, by: 2).map {
+    // Pour le sélecteur uniquement. Le widget reçoit toujours un libellé masqué.
+    static func formattedLine(_ number: String) -> String {
+        guard number.count >= 10 else { return number }
+        let prefix = number.dropLast(9)
+        let first = number.dropLast(8).suffix(1)
+        let start = prefix == "0" ? "0\(first)" : "\(prefix) \(first)"
+        return ([start] + digitPairs(String(number.suffix(8)))).joined(separator: " ")
+    }
+
+    private static func digitPairs(_ digits: String) -> [String] {
+        stride(from: 0, to: digits.count, by: 2).map {
             String(digits.dropFirst($0).prefix(2))
         }
+    }
+
+    // En cas de suffixe identique sur six chiffres, garder le même repère dans l’app et le widget.
+    func lineAlias(for number: String) -> String? {
+        guard lines.contains(where: { $0 != number && $0.suffix(6) == number.suffix(6) }),
+              let index = lines.firstIndex(of: number) else { return nil }
+        return "Ligne \(index + 1)"
+    }
+
+    func label(for number: String) -> String {
+        if let alias = lineAlias(for: number) { return alias }
+        let collision = lines.contains { $0 != number && $0.suffix(4) == number.suffix(4) }
+        let pairs = Self.digitPairs(String(number.suffix(collision ? 6 : 4)))
         // Keep the five pairs of a French mobile number, including for +33 numbers.
         let masked = Array(repeating: "••", count: 5 - pairs.count)
         return (masked + pairs).joined(separator: " ")

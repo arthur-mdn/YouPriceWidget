@@ -51,6 +51,12 @@ final class UsageStoreTests: XCTestCase {
                                        meterID: france.id, updatedAt: now, attemptedAt: now))
     }
 
+    func testLinePickerGroupsDigitsAndPreservesThePrefix() {
+        XCTAssertEqual(UsageState.formattedLine("0600001234"), "06 00 00 12 34")
+        XCTAssertEqual(UsageState.formattedLine("+33700005678"), "+33 7 00 00 56 78")
+        XCTAssertEqual(UsageState.formattedLine("0033600001234"), "0033 6 00 00 12 34")
+    }
+
     func testMaskedLineLabelsAndWidgetPreview() {
         let masked = "•• •• •• 12 34"
         for line in [firstLine, "+33600001234"] {
@@ -58,6 +64,8 @@ final class UsageStoreTests: XCTestCase {
         }
         XCTAssertEqual(WidgetSnapshot.example.lineLabel, masked)
         let state = UsageState(lines: [firstLine, otherLine])
+        XCTAssertNil(state.lineAlias(for: firstLine))
+        XCTAssertNil(state.lineAlias(for: otherLine))
         XCTAssertEqual(state.label(for: firstLine), "•• •• 00 12 34")
         XCTAssertEqual(state.label(for: otherLine), "•• •• 01 12 34")
     }
@@ -282,6 +290,8 @@ final class UsageStoreTests: XCTestCase {
 
     func testConflictingSixDigitSuffixesDoNotRevealMoreDigits() {
         let state = UsageState(lines: ["0600001234", "0700001234"])
+        XCTAssertEqual(state.lineAlias(for: "0600001234"), "Ligne 1")
+        XCTAssertEqual(state.lineAlias(for: "0700001234"), "Ligne 2")
         XCTAssertEqual(state.label(for: "0600001234"), "Ligne 1")
         XCTAssertEqual(state.label(for: "0700001234"), "Ligne 2")
     }

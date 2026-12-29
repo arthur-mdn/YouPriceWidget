@@ -34,12 +34,23 @@ struct WidgetLineQuery: EntityQuery {
     }
 }
 
+extension GaugeMode: AppEnum {
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Jauge"
+    static let caseDisplayRepresentations: [GaugeMode: DisplayRepresentation] = [
+        .used: "Volume consommé",
+        .remaining: "Volume restant"
+    ]
+}
+
 struct ConsoConfiguration: WidgetConfigurationIntent {
     static let title: LocalizedStringResource = "Ma conso YouPrice"
-    static let description = IntentDescription("Choisissez une ligne pour ce widget. Le forfait en Go est facultatif.")
+    static let description = IntentDescription("Choisissez la ligne et le volume à suivre. Le forfait en Go est facultatif.")
 
     @Parameter(title: "Ligne", description: "Par défaut, ce widget suit la ligne choisie dans Ma conso.")
     var line: WidgetLine?
+
+    @Parameter(title: "Jauge", description: "Volume affiché dans l’anneau ou au-dessus de la barre.", default: .used)
+    var gaugeMode: GaugeMode
 
     @Parameter(title: "Forfait (Go)",
                description: "Facultatif. Indiquez le volume inclus si YouPrice ne le précise pas.",
@@ -49,6 +60,7 @@ struct ConsoConfiguration: WidgetConfigurationIntent {
     static var parameterSummary: some ParameterSummary {
         Summary {
             \.$line
+            \.$gaugeMode
             \.$allowance
         }
     }
@@ -64,33 +76,35 @@ struct ConsoConfiguration: WidgetConfigurationIntent {
 private struct ConsoEntry: TimelineEntry {
     let date: Date
     let snapshot: WidgetSnapshot
+    let gaugeMode: GaugeMode
 }
 
 private struct ConsoProvider: AppIntentTimelineProvider {
     func placeholder(in context: Context) -> ConsoEntry {
-        ConsoEntry(date: .now, snapshot: .example)
+        ConsoEntry(date: .now, snapshot: .example, gaugeMode: .used)
     }
 
     func snapshot(for configuration: ConsoConfiguration, in context: Context) async -> ConsoEntry {
-        if context.isPreview { return placeholder(in: context) }
-        let snapshot = UsageStore.cached(lineID: configuration.lineID, fallbackLimitGB: configuration.fallbackLimitGB)
-        return ConsoEntry(date: .now, snapshot: snapshot)
+        let snapshot = context.isPreview ? WidgetSnapshot.example
+            : UsageStore.cached(lineID: configuration.lineID, fallbackLimitGB: configuration.fallbackLimitGB)
+        return ConsoEntry(date: .now, snapshot: snapshot, gaugeMode: configuration.gaugeMode)
     }
 
     func timeline(for configuration: ConsoConfiguration, in context: Context) async -> Timeline<ConsoEntry> {
         var snapshot = await UsageStore.refreshWidget(lineID: configuration.lineID, fallbackLimitGB: configuration.fallbackLimitGB)
         let now = Date()
         if let expires = snapshot.expiresAt, expires <= now { snapshot.issue = .expired }
-        var entries = [ConsoEntry(date: now, snapshot: snapshot)]
+        let mode = configuration.gaugeMode
+        var entries = [ConsoEntry(date: now, snapshot: snapshot, gaugeMode: mode)]
         // Programmer les changements locaux même si iOS diffère le prochain accès réseau.
         if snapshot.issue == nil, let stale = snapshot.staleAt, stale > now,
            stale < (snapshot.expiresAt ?? .distantFuture) {
-            entries.append(ConsoEntry(date: stale, snapshot: snapshot))
+            entries.append(ConsoEntry(date: stale, snapshot: snapshot, gaugeMode: mode))
         }
         if let expires = snapshot.expiresAt, expires > now, snapshot.issue != .expired {
             var expired = snapshot
             expired.issue = .expired
-            entries.append(ConsoEntry(date: expires, snapshot: expired))
+            entries.append(ConsoEntry(date: expires, snapshot: expired, gaugeMode: mode))
         }
         let policy: TimelineReloadPolicy
         switch snapshot.issue {
@@ -109,7 +123,8 @@ private struct WidgetContent: View {
     @Environment(\.widgetFamily) private var family
 
     var body: some View {
-        ConsoCard(snapshot: entry.snapshot, date: entry.date, compact: family == .systemSmall)
+        ConsoCard(snapshot: entry.snapshot, date: entry.date, compact: family == .systemSmall,
+                  gaugeMode: entry.gaugeMode)
             .containerBackground(for: .widget) { ConsoCard.background }
             .widgetURL(entry.snapshot.actionURL)
     }
@@ -122,7 +137,7 @@ struct ConsoWidget: Widget {
             WidgetContent(entry: entry)
         }
         .configurationDisplayName("Ma conso YouPrice")
-        .description("Choisissez la ligne à suivre. Si YouPrice ne précise pas le volume inclus, vous pouvez l’indiquer en Go.")
+        .description("Choisissez une ligne et affichez le volume consommé ou restant dans la jauge.")
         .supportedFamilies([.systemSmall, .systemMedium])
         .contentMarginsDisabled()
     }
