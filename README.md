@@ -18,6 +18,18 @@ Les volumes entre 0 et 1 Go s’affichent en Mo, par exemple « 175 Mo / 20 Go �
 
 Voir l’application avec des données d’exemple en [mode sombre](Docs/Accueil-Sombre.png) ou en [mode clair](Docs/Accueil-Clair.png), ainsi que la fenêtre [À propos](Docs/A-propos.png).
 
+## Écran verrouillé
+
+Le format **rond** présente la valeur au centre de la jauge. Le **rectangle** ajoute la zone et le plafond. En mode **Tous les compteurs**, le rond affiche trois valeurs et le rectangle indique aussi les quotas. Les deux formats suivent la couleur de l’écran verrouillé et n’affichent aucun numéro de téléphone.
+
+[Aperçu des deux formats avec des données fictives](Docs/Ecran-Verrouille.png)
+
+1. Après la connexion dans l’app, maintenir le doigt sur l’écran verrouillé et choisir **Personnaliser**, puis l’écran verrouillé.
+2. Toucher la zone sous l’heure, chercher **YouPrice Conso** et ajouter le rond ou le rectangle.
+3. Toucher le widget ajouté pour sélectionner sa ligne, sa zone et son compteur. Pour un seul compteur, régler la jauge sur **Consommé** ou **Restant**. Fermer le sélecteur et valider.
+
+Un tiret indique une valeur absente. Le symbole ∞ identifie un forfait illimité. Un triangle signale un dépassement ou un relevé à vérifier. Toucher le widget ouvre la vue correspondante dans l’app.
+
 ## Installation sur iPhone
 
 1. Ouvrir [YouPriceWidget.xcodeproj](YouPriceWidget.xcodeproj) dans Xcode. L’app, le widget et les tests utilisent Swift 6 avec vérification complète de la concurrence. Aucune dépendance externe à installer.

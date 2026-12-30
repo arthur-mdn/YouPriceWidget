@@ -25,6 +25,7 @@
 		73F2A19930428472C670D1B8564C3B0E /* YouPriceWidgetApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9189E8C65C43D5BC90A6DED2F3276C5F /* YouPriceWidgetApp.swift */; };
 		846E10660FC5A540EFA1AE4A4DD3DF87 /* ConsoCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB012C5D1C2616F2E580F877B5106093 /* ConsoCard.swift */; };
 		871D097DCEF123E03B1F0E20 /* CounterReadingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F195CE708BF519C1CF172C7E /* CounterReadingTests.swift */; };
+		5C1F83C722AA4E9DB38F8D61 /* LockScreenCardTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 852C96977AEC4775B6127CC6 /* LockScreenCardTests.swift */; };
 		8CEC7607C396E456EE0AEBA725CFC709 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B2DD83BD32E214F81E9406F8D48997C5 /* Assets.xcassets */; };
 		96E9B82C55F342EF1F7A0682942BBED8 /* UsageState.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB7D26D75BC08526176D36C9E7A898B1 /* UsageState.swift */; };
 		986D69F9BB51CD1CE345397DAD6C3194 /* PortalClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D425201D9BA8A0B726340E03E9FDEEB /* PortalClient.swift */; };
@@ -35,8 +36,10 @@
 		BDCD53836A6851329B0AB900AD546678 /* YouPrice.icon in Resources */ = {isa = PBXBuildFile; fileRef = 5215927D693757B008D8E66C48889A27 /* YouPrice.icon */; };
 		CB9729D687730833C200ACA313C44B01 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0565B825CA36A7C0ADFDE4A10638DF6A /* Foundation.framework */; };
 		E55F4234CBBDFC07F079E4CC /* CounterReading.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6836DA4726D45D73A2B69F1E /* CounterReading.swift */; };
+		7FD58F9CB25F4545A476288A /* LockScreenCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27DA04FC95024EE295662714 /* LockScreenCard.swift */; };
 		F2D814003C8B98966F812C58C281F862 /* IntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 636CD6C8F13226472BA19687CF6F305B /* IntegrationTests.swift */; };
 		FB7B70EB4A731BD3F12944BE /* CounterReading.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6836DA4726D45D73A2B69F1E /* CounterReading.swift */; };
+		8A2375F20E0E437BA62E8C14 /* LockScreenCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27DA04FC95024EE295662714 /* LockScreenCard.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -83,6 +86,7 @@
 		642DEC39C7159E4E854B0B841CA6F6FF /* App-Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = "App-Info.plist"; sourceTree = "<group>"; };
 		66E2F8BDB7A397A245A12E8B0CCD656C /* Widget-Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = "Widget-Info.plist"; sourceTree = "<group>"; };
 		6836DA4726D45D73A2B69F1E /* CounterReading.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CounterReading.swift; sourceTree = "<group>"; };
+		27DA04FC95024EE295662714 /* LockScreenCard.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LockScreenCard.swift; sourceTree = "<group>"; };
 		895C51D2BB5BED6DD26CB49B69B1F69D /* App.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = App.entitlements; sourceTree = "<group>"; };
 		9018D086F7314D877E3C8CBFC1D961B1 /* PortalParser.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PortalParser.swift; sourceTree = "<group>"; };
 		9189E8C65C43D5BC90A6DED2F3276C5F /* YouPriceWidgetApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = YouPriceWidgetApp.swift; sourceTree = "<group>"; };
@@ -97,6 +101,7 @@
 		DB7D26D75BC08526176D36C9E7A898B1 /* UsageState.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = UsageState.swift; sourceTree = "<group>"; };
 		EDA5C9A1316E57464D3C13764A789E59 /* Widget.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = Widget.entitlements; sourceTree = "<group>"; };
 		F195CE708BF519C1CF172C7E /* CounterReadingTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CounterReadingTests.swift; sourceTree = "<group>"; };
+		852C96977AEC4775B6127CC6 /* LockScreenCardTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LockScreenCardTests.swift; sourceTree = "<group>"; };
 		F216F42AC11BB5CFFD362B51624364C8 /* ConsoWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ConsoWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		FA3559D0908814E2D6E96BA16BF39F2A /* ConsoWidget.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ConsoWidget.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -145,6 +150,7 @@
 				0AB8691552ED60EF3F08E29C229A1437 /* PublicPortalTests.swift */,
 				3059CA19E5E980D97AC2B5A205C35298 /* UsageStoreTests.swift */,
 				F195CE708BF519C1CF172C7E /* CounterReadingTests.swift */,
+				852C96977AEC4775B6127CC6 /* LockScreenCardTests.swift */,
 			);
 			path = Tests;
 			sourceTree = "<group>";
@@ -223,6 +229,7 @@
 				DB7D26D75BC08526176D36C9E7A898B1 /* UsageState.swift */,
 				C4FB48727E9914B0A7CE0070C9E543D4 /* UsageStore.swift */,
 				6836DA4726D45D73A2B69F1E /* CounterReading.swift */,
+				27DA04FC95024EE295662714 /* LockScreenCard.swift */,
 			);
 			path = Shared;
 			sourceTree = "<group>";
@@ -360,6 +367,7 @@
 				3B75CF2244371F88AFABD486715DE19A /* PublicPortalTests.swift in Sources */,
 				2A1180C813C257225BAD53488C38808A /* UsageStoreTests.swift in Sources */,
 				871D097DCEF123E03B1F0E20 /* CounterReadingTests.swift in Sources */,
+				5C1F83C722AA4E9DB38F8D61 /* LockScreenCardTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -375,6 +383,7 @@
 				43CA3F03815F34383087DDC964D4756D /* UsageStore.swift in Sources */,
 				142154A882DAB1C07AE3163BD0EABF14 /* ConsoWidget.swift in Sources */,
 				FB7B70EB4A731BD3F12944BE /* CounterReading.swift in Sources */,
+				8A2375F20E0E437BA62E8C14 /* LockScreenCard.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -393,6 +402,7 @@
 				96E9B82C55F342EF1F7A0682942BBED8 /* UsageState.swift in Sources */,
 				244882861072E3377B381CE37C14D73A /* UsageStore.swift in Sources */,
 				E55F4234CBBDFC07F079E4CC /* CounterReading.swift in Sources */,
+				7FD58F9CB25F4545A476288A /* LockScreenCard.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

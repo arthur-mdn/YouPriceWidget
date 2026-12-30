@@ -194,10 +194,19 @@ private struct WidgetContent: View {
     @Environment(\.widgetFamily) private var family
 
     var body: some View {
-        ConsoCard(snapshot: entry.snapshot, date: entry.date, compact: family == .systemSmall,
-                  gaugeMode: entry.gaugeMode, counter: entry.counter)
-            .containerBackground(for: .widget) { ConsoCard.background }
-            .widgetURL(entry.snapshot.actionURL(for: entry.counter, zone: entry.zone))
+        Group {
+            switch family {
+            case .accessoryCircular, .accessoryRectangular:
+                LockScreenCard(snapshot: entry.snapshot, date: entry.date, circular: family == .accessoryCircular,
+                               gaugeMode: entry.gaugeMode, counter: entry.counter)
+                    .containerBackground(for: .widget) { Color.clear }
+            default:
+                ConsoCard(snapshot: entry.snapshot, date: entry.date, compact: family == .systemSmall,
+                          gaugeMode: entry.gaugeMode, counter: entry.counter)
+                    .containerBackground(for: .widget) { ConsoCard.background }
+            }
+        }
+        .widgetURL(entry.snapshot.actionURL(for: entry.counter, zone: entry.zone))
     }
 }
 
@@ -209,7 +218,7 @@ struct ConsoWidget: Widget {
         }
         .configurationDisplayName("YouPrice Conso")
         .description("Suivez Internet, vos SMS et vos appels, séparément ou ensemble.")
-        .supportedFamilies([.systemSmall, .systemMedium])
+        .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular, .accessoryRectangular])
         .contentMarginsDisabled()
     }
 }

@@ -107,10 +107,15 @@ struct AboutView: View {
                 .listRowBackground(Color.clear)
 
                 Section("Mode d’emploi") {
-                    DisclosureGroup("Installer le widget") {
+                    DisclosureGroup("Écran d’accueil") {
                         Text("Connectez-vous sur YouPrice et choisissez votre ligne si plusieurs sont actives.")
                         Text("Sur l’écran d’accueil, maintenez le doigt sur une zone vide puis ouvrez la galerie de widgets. Recherchez « YouPrice Conso » et ajoutez le petit widget ou le moyen.")
                         Text("Maintenez le doigt sur le widget et choisissez « Modifier le widget ». Sélectionnez une ligne pour chaque exemplaire, ou « Ligne de l’app » pour suivre le choix par défaut.")
+                    }
+                    DisclosureGroup("Écran verrouillé") {
+                        Text("Maintenez le doigt sur l’écran verrouillé, puis touchez « Personnaliser » et choisissez l’écran verrouillé. Touchez la zone sous l’heure, puis « YouPrice Conso ».")
+                        Text("Ajoutez le rond ou le rectangle. Touchez le widget ajouté pour choisir la ligne, la zone, le compteur et la jauge. Validez avec « OK ».")
+                        Text("En mode « Tous les compteurs », le rond privilégie les consommations. Le rectangle affiche aussi les plafonds. Le numéro de téléphone reste masqué.")
                     }
                     DisclosureGroup("Compteurs et jauges") {
                         Text("Dans « Modifier le widget », touchez « Compteur » et choisissez Internet, SMS, Appels ou Tous les compteurs. Le choix dans l’app sert à prévisualiser chaque vue.")
