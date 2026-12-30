@@ -56,7 +56,7 @@ final class IntegrationTests: XCTestCase {
           {"phoneNumber":"0600000002","etatLigne":"Active","productId":2}
         ]},{"items":[{"phoneNumber":"0600000001","etatLigne":"Active","productId":42}]}]}
         """#
-        let result = await PortalClient.withPlanLimit(meters, line: "0600000001") { resource in
+        let result = await PortalClient.withPlanLimits(.init(meters: meters), line: "0600000001") { resource in
             switch resource {
             case .orders: return Data(orders.utf8)
             case .product(let id):
@@ -64,13 +64,68 @@ final class IntegrationTests: XCTestCase {
                 return Data(#"{"id":"42","tarifs":[{"volumeMax":0.5}]}"#.utf8)
             default: throw PortalError.invalidResponse
             }
-        }
+        }.meters
         XCTAssertEqual(result.map(\.id), meters.map(\.id))
         XCTAssertEqual(result.map(\.title), meters.map(\.title))
         XCTAssertEqual(result.map(\.usedGB), meters.map(\.usedGB))
         XCTAssertEqual(result.map(\.limitGB), [0.5, nil])
         XCTAssertEqual(DisplayVolume(try XCTUnwrap(result.first?.usedGB)).text, "175 Mo")
         XCTAssertEqual(DisplayVolume(try XCTUnwrap(result.first?.limitGB)).text, "500 Mo")
+    }
+
+    func testMissingCommunicationQuotasUseOneDomesticPlanLookupForTheActiveLine() async throws {
+        let data = Data(#"""
+        {"categories":[{"libelle":"En France métropolitaine","sousCategories":[
+          {"libelle":"Internet mobile","detais":[{"valeur":"23,5 GO","valeurRef":"70 GO Ajustable jusqu'à 90 GO"}]},
+          {"libelle":"Appels","detais":[{"libelle":"Heures d'appel en France","valeur":"00:16:07"}]},
+          {"libelle":"MMS/SMS","detais":[{"libelle":"SMS en France","valeur":"48"}]}
+        ]}]}
+        """#.utf8)
+        let report = try PortalParser.report(from: data)
+        var requests: [String] = []
+        let result = await PortalClient.withPlanLimits(report, line: "0600000001") { resource in
+            switch resource {
+            case .orders:
+                requests.append("orders")
+                return Data(#"""
+                {"result":[{"items":[
+                  {"phoneNumber":"0600000002","etatLigne":"Active","productId":31},
+                  {"phoneNumber":"0600000001","etatLigne":"Active","productId":32}
+                ]}]}
+                """#.utf8)
+            case .product(let id):
+                requests.append(id)
+                return Data(#"""
+                {"id":32,"isAjustable":true,"tarifs":[{"volumeMax":70},{"volumeMax":90}],
+                 "inFrance":"Appels et SMS/MMS illimités vers la France métropolitaine., Jusqu’à 90 Go/mois."}
+                """#.utf8)
+            default: throw PortalError.invalidResponse
+            }
+        }
+        XCTAssertEqual(requests, ["orders", "32"])
+        XCTAssertEqual(result.meters.first?.limitGB, 70)
+        XCTAssertEqual(result.calls, .init(used: 967, quota: .unlimited))
+        XCTAssertEqual(result.sms, .init(used: 48, quota: .unlimited))
+        let complete = await PortalClient.withPlanLimits(result, line: "0600000001") { _ in
+            XCTFail("No lookup for known allowances")
+            throw PortalError.unavailable
+        }
+        XCTAssertEqual(complete, result)
+    }
+
+    func testCommunicationPlanLookupCannotInventUsageOrUseOtherBenefits() async {
+        let report = UsageReport(meters: [], sms: .init(used: 25, quota: .unknown))
+        for plan in ["", #"{"id":7,"inFrance":"SMS illimités"}"#,
+                     #"{"id":8,"inEurope":"Appels et SMS/MMS illimités","inFrance":"Appels illimités"}"#] {
+            let result = await PortalClient.withPlanLimits(report, line: "0600000001") { resource in
+                if case .orders = resource {
+                    return Data(#"{"result":[{"items":[{"phoneNumber":"0600000001","etatLigne":"Active","productId":8}]}]}"#.utf8)
+                }
+                if plan.isEmpty { throw PortalError.offline }
+                return Data(plan.utf8)
+            }
+            XCTAssertEqual(result, report)
+        }
     }
 
     func testNoExtraRequestsForUnknownMixedDuplicateOrAlreadyCappedMeters() async {
@@ -81,10 +136,10 @@ final class IntegrationTests: XCTestCase {
         for meters in [[], [meter("Internet")], [meter("Internet France + DOM")], [meter("Data Europe")],
                        [meter("Bonus Internet en France")], [meter("Appels en France")],
                        [domestic, meter("Data nationale")], [meter("Internet en France", 50)]] {
-            let result = await PortalClient.withPlanLimit(meters, line: "0600000001") { _ in
+            let result = await PortalClient.withPlanLimits(.init(meters: meters), line: "0600000001") { _ in
                 XCTFail("Unnecessary lookup")
                 throw PortalError.invalidResponse
-            }
+            }.meters
             XCTAssertEqual(result, meters)
         }
     }
@@ -92,7 +147,7 @@ final class IntegrationTests: XCTestCase {
     func testWidgetShowsRemainingDataWhenQuotaIsOnlyInPlan() async throws {
         let usage = UsageMeter(id: "national", title: "En France métropolitaine · Internet mobile · En France",
                                usedGB: 37.9, limitGB: nil)
-        let result = await PortalClient.withPlanLimit([usage], line: "0600000001") { resource in
+        let result = await PortalClient.withPlanLimits(.init(meters: [usage]), line: "0600000001") { resource in
             switch resource {
             case .orders:
                 return Data(#"{"result":[{"items":[{"phoneNumber":"0600000001","etatLigne":"Active","productId":23}]}]}"#.utf8)
@@ -100,11 +155,11 @@ final class IntegrationTests: XCTestCase {
                 return Data(#"{"tarifs":[{"volumeMax":"100,0"}]}"#.utf8)
             default: throw PortalError.invalidResponse
             }
-        }
+        }.meters
         let meter = try XCTUnwrap(result.first)
         XCTAssertEqual(meter.shortTitle, "Internet en France")
-        let quota = try XCTUnwrap(UsageQuota(meter))
-        XCTAssertEqual(quota.limitGB, 100)
+        let quota = try XCTUnwrap(CounterReading(.internet, in: WidgetSnapshot(meter: meter)).flatMap(UsageQuota.init))
+        XCTAssertEqual(quota.limit, 100)
         XCTAssertEqual(quota.fraction(for: .used), 0.379, accuracy: 1e-8)
         XCTAssertEqual(quota.usageLabel(for: .used), "38 % utilisés")
         XCTAssertEqual(quota.reading(for: .used).value, 37.9, accuracy: 1e-8)
@@ -127,7 +182,7 @@ final class IntegrationTests: XCTestCase {
         XCTAssertEqual(GaugeMode.used.volumeLabel(for: 0.001), "utilisé")
         XCTAssertEqual(GaugeMode.used.volumeLabel(for: 0.175), "utilisés")
         let meter = UsageMeter(id: "fr", title: "France", usedGB: 19.998, limitGB: 20)
-        let quota = try XCTUnwrap(UsageQuota(meter))
+        let quota = try XCTUnwrap(CounterReading(.internet, in: WidgetSnapshot(meter: meter)).flatMap(UsageQuota.init))
         let remaining = quota.reading(for: .remaining)
         XCTAssertEqual(DisplayVolume(remaining.value).text, "2 Mo")
         XCTAssertEqual(remaining.label, "restants")
@@ -136,7 +191,8 @@ final class IntegrationTests: XCTestCase {
 
     func testWidgetDistinguishesNearlyEmptyAndExceededAllowances() throws {
         func quota(_ used: Double, limit: Double? = 20) -> UsageQuota? {
-            UsageQuota(UsageMeter(id: "fr", title: "France", usedGB: used, limitGB: limit))
+            let meter = UsageMeter(id: "fr", title: "France", usedGB: used, limitGB: limit)
+            return CounterReading(.internet, in: WidgetSnapshot(meter: meter)).flatMap(UsageQuota.init)
         }
         XCTAssertNil(quota(5, limit: nil))
         XCTAssertNil(quota(5, limit: 0))
@@ -165,25 +221,25 @@ final class IntegrationTests: XCTestCase {
         let item = #"{"phoneNumber":"0600000001","etatLigne":"Active","productId":"pack-A"}"#
         for rows in ["", item + "," + item, item.replacing("Active", with: "Pending"),
                      item.replacing("0600000001", with: "+33600000001")] {
-            let result = await PortalClient.withPlanLimit(meters, line: "0600000001") { resource in
+            let result = await PortalClient.withPlanLimits(.init(meters: meters), line: "0600000001") { resource in
                 guard case .orders = resource else {
                     XCTFail("No unique matching active product")
                     throw PortalError.invalidResponse
                 }
                 return Data(#"{"result":[{"items":[\#(rows)]}]}"#.utf8)
-            }
+            }.meters
             XCTAssertEqual(result, meters)
         }
         for plan in ["", "{}", #"{"tarifs":[]}"#, #"{"tarifs":[{"volumeMax":0}]}"#,
                      #"{"tarifs":[{"volumeMax":-2}]}"#, #"{"id":"pack-B","tarifs":[{"volumeMax":80}]}"#,
                      #"{"tarifs":[{"volumeMax":10},{"volumeMax":20}]}"#,
                      #"{"isAjustable":true,"tarifs":[{"volumeMax":80}]}"#] {
-            let result = await PortalClient.withPlanLimit(meters, line: "0600000001") { resource in
+            let result = await PortalClient.withPlanLimits(.init(meters: meters), line: "0600000001") { resource in
                 if case .orders = resource { return Data(#"{"result":[{"items":[\#(item)]}]}"#.utf8) }
                 guard case .product("pack-A") = resource else { XCTFail(); throw PortalError.invalidResponse }
                 if plan.isEmpty { throw PortalError.unavailable }
                 return Data(plan.utf8)
-            }
+            }.meters
             XCTAssertEqual(result, meters)
         }
     }

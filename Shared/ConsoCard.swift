@@ -34,95 +34,13 @@ enum Palette {
     }
 }
 
-/// Les calculs restent en Go. À zéro, garder l’unité du forfait.
-struct DisplayVolume {
-    let amount: Double
-    let unit: String
-
-    init(_ gigabytes: Double, limitGB: Double? = nil) {
-        let reference = gigabytes == 0 ? (limitGB ?? 0) : gigabytes
-        let inMegabytes = reference > 0 && reference < 1
-        amount = inMegabytes ? gigabytes * 1_000 : gigabytes
-        unit = inMegabytes ? "Mo" : "Go"
-    }
-
-    var number: String {
-        if amount > 0 && amount < 0.01 { return "< 0,01" }
-        return amount.formatted(.number.locale(Locale(identifier: "fr_FR")).precision(.fractionLength(0...2)))
-    }
-
-    var text: String {
-        guard amount.isFinite, amount >= 0 else { return "—" }
-        return number + " " + unit
-    }
-}
-
-enum GaugeMode: String, CaseIterable, Sendable {
-    case used, remaining
-
-    var other: Self { self == .used ? .remaining : .used }
-
-    func volumeLabel(for gigabytes: Double) -> String {
-        // Accorder le libellé avec le nombre affiché, y compris après une soustraction.
-        label(for: (DisplayVolume(gigabytes).amount * 100).rounded() / 100)
-    }
-
-    func label(for amount: Double) -> String {
-        switch self {
-        case .used: amount < 2 ? "utilisé" : "utilisés"
-        case .remaining: amount < 2 ? "restant" : "restants"
-        }
-    }
-}
-
-/// Les deux formats partagent la même définition du volume et de la part affichés.
-struct UsageQuota {
-    let usedGB: Double
-    let limitGB: Double
-
-    init?(_ meter: UsageMeter) {
-        guard let limit = meter.limitGB, limit.isFinite, limit > 0,
-              meter.usedGB.isFinite, meter.usedGB >= 0 else { return nil }
-        limitGB = limit
-        usedGB = meter.usedGB
-    }
-
-    var isOver: Bool { usedGB > limitGB }
-    var limitText: String { DisplayVolume(limitGB).text }
-
-    func reading(for mode: GaugeMode) -> (value: Double, label: String) {
-        if mode == .remaining && isOver { return (usedGB - limitGB, "de plus") }
-        let value = mode == .used ? usedGB : limitGB - usedGB
-        return (value, mode.volumeLabel(for: value))
-    }
-
-    func fraction(for mode: GaugeMode) -> Double {
-        // En dépassement, l’excédent affiché ne remplit pas la jauge du solde.
-        let value = mode == .used ? usedGB : limitGB - usedGB
-        return min(max(value / limitGB, 0), 1)
-    }
-
-    func percentage(for mode: GaugeMode) -> String {
-        let fraction = fraction(for: mode)
-        // Un arrondi ne doit pas faire croire que le forfait est intact ou épuisé.
-        if fraction > 0 && fraction < 0.01 { return "< 1 %" }
-        if fraction > 0.99 && fraction < 1 { return "> 99 %" }
-        return "\(Int((fraction * 100).rounded())) %"
-    }
-
-    func usageLabel(for mode: GaugeMode) -> String {
-        if isOver { return "Dépassement" }
-        let count = (fraction(for: mode) * 100).rounded()
-        return "\(percentage(for: mode)) \(mode.label(for: count))"
-    }
-}
-
 /// Même contenu dans le widget et dans l’aperçu de l’app.
 struct ConsoCard: View {
     let snapshot: WidgetSnapshot
     let date: Date
     let compact: Bool
     var gaugeMode: GaugeMode = .used
+    var counter: WidgetCounter = .internet
 
     @Environment(\.widgetRenderingMode) private var renderingMode
     @Environment(\.redactionReasons) private var redaction
@@ -170,11 +88,13 @@ struct ConsoCard: View {
         return isLight ? foreground : Color(red: 1, green: 0.8, blue: 0.55)
     }
 
-    private var quota: UsageQuota? { snapshot.meter.flatMap(UsageQuota.init) }
+    private var selected: CounterReading? { CounterReading(counter, in: snapshot) }
+    private var quota: UsageQuota? { selected.flatMap(UsageQuota.init) }
     private var hasRing: Bool { !compact && quota != nil }
 
     private var notice: String? {
-        snapshot.issue?.shortTitle ?? (snapshot.isStale(at: date) ? "À actualiser" : nil)
+        if snapshot.issue == .selectMeter { return "Internet à choisir" }
+        return snapshot.issue?.shortTitle ?? (snapshot.isStale(at: date) ? "À actualiser" : nil)
     }
 
     private var showDay: Bool {
@@ -196,14 +116,25 @@ struct ConsoCard: View {
 
     var body: some View {
         GeometryReader { geo in
-            let inset: CGFloat = geo.size.height < 155 ? 12 : (isLight ? 14 : 16)
+            let inset: CGFloat = geo.size.height < 155 ? 12 : (isLight || counter == .all ? 14 : 16)
             let side = max(0, min(geo.size.height - 2 * inset, geo.size.width * (hasRing ? 0.37 : 0.35)))
             HStack(spacing: inset) {
                 VStack(alignment: .leading, spacing: 0) {
                     header(width: geo.size.width)
                     Spacer(minLength: 3)
-                    if let meter = snapshot.meter {
+                    if counter == .all && snapshot.hasReadings {
+                        overview
+                        Spacer(minLength: 3)
+                        status(width: geo.size.width)
+                    } else if let meter = selected {
                         reading(meter)
+                        Spacer(minLength: 3)
+                        status(width: geo.size.width)
+                    } else if snapshot.updatedAt != nil && snapshot.issue == nil {
+                        Text(counter.title).font(.headline)
+                        Text("Non renseigné")
+                            .font(.system(size: 15, weight: captionWeight))
+                            .foregroundStyle(secondary)
                         Spacer(minLength: 3)
                         status(width: geo.size.width)
                     } else {
@@ -211,7 +142,7 @@ struct ConsoCard: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                if !compact {
+                if !compact && counter != .all {
                     symbol.frame(width: side, height: side)
                 }
             }
@@ -274,18 +205,74 @@ struct ConsoCard: View {
         }
     }
 
-    private func volume(_ value: DisplayVolume, size: CGFloat, unitScale: CGFloat = 0.58) -> Text {
-        guard value.amount.isFinite, value.amount >= 0 else { return Text("—") }
+    private func formatted(_ value: CounterReading.Amount, size: CGFloat, unitScale: CGFloat = 0.58) -> Text {
         let number = Text(value.number)
             .font(.system(size: size, weight: .bold, design: .rounded))
+        guard !value.unit.isEmpty else { return number }
         let suffix = Text(" " + value.unit)
             .font(.system(size: size * unitScale, weight: .bold, design: .rounded))
         return Text("\(number)\(suffix)")
     }
 
-    private func reading(_ meter: UsageMeter) -> some View {
+    // Une ligne par service, toujours dans l’ordre consommation / plafond.
+    private var overview: some View {
+        VStack(spacing: 0) {
+            overviewRow(.internet)
+            Spacer(minLength: 2)
+            overviewRow(.sms)
+            Spacer(minLength: 2)
+            overviewRow(.calls)
+        }
+        .padding(.vertical, showDay ? 0 : 5)
+        .frame(maxHeight: .infinity)
+    }
+
+    private func overviewRow(_ kind: WidgetCounter) -> some View {
+        let meter = CounterReading(kind, in: snapshot)
+        let title = kind == .internet ? meter?.title ?? kind.title : kind.title
+        let size: CGFloat = compact ? (notice == nil ? 17 : 15) : 19
+        return HStack(spacing: compact ? 6 : 9) {
+            Image(systemName: kind.icon)
+                .font(.system(size: compact ? 12 : 13, weight: .semibold))
+                .foregroundStyle(isLight ? Palette.link : accent)
+                .widgetAccentable()
+                .frame(width: compact ? 17 : 20)
+            if !compact {
+                Text(title)
+                    .font(.system(size: 14, weight: labelWeight))
+                    .foregroundStyle(secondary)
+                Spacer(minLength: 0)
+            }
+            if let meter {
+                let quota = UsageQuota(meter)
+                let over = quota?.isOver == true && redaction.isEmpty
+                let limit = meter.unlimited ? (compact ? "∞" : "Illimité") : quota?.limitText ?? "—"
+                let amount = meter.amount(meter.used)
+                let value = formatted(amount, size: size, unitScale: 0.79)
+                let sms = Text(compact && kind == .sms ? " SMS" : "")
+                    .font(.system(size: size * 0.77, weight: labelWeight, design: .rounded))
+                let detail = Text(" / " + limit)
+                    .font(.system(size: size * 0.77, weight: labelWeight, design: .rounded))
+                    .foregroundColor(secondary)
+                Text("\(value)\(sms)\(detail)")
+                    .foregroundStyle(over ? warning : foreground)
+                    .minimumScaleFactor(0.58)
+                    .layoutPriority(1)
+            } else {
+                Text(compact ? kind.title + "  —" : "Non renseigné")
+                    .font(.system(size: 13, weight: captionWeight))
+                    .foregroundStyle(secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(meter?.usageDescription ?? "Non renseigné")
+    }
+
+    private func reading(_ meter: CounterReading) -> some View {
         VStack(alignment: .leading, spacing: hasRing && !showDay ? 4 : 1) {
-            Text(meter.shortTitle.replacing(" (", with: "\u{00a0}("))
+            Text(meter.title.replacing(" (", with: "\u{00a0}("))
                 .font(.system(size: titleSize, weight: hasRing ? .bold : captionWeight))
                 .foregroundStyle(hasRing ? foreground : secondary)
                 .lineLimit(2)
@@ -294,12 +281,23 @@ struct ConsoCard: View {
             if let quota {
                 amounts(quota)
             } else {
-                amount(DisplayVolume(meter.usedGB), suffix: GaugeMode.used.volumeLabel(for: meter.usedGB))
+                if counter == .calls {
+                    formatted(meter.amount(meter.used), size: compact ? 31 : 36)
+                        .minimumScaleFactor(0.55)
+                } else {
+                    amount(meter.amount(meter.used), suffix: meter.label(for: meter.used, mode: .used))
+                }
             }
             if compact, let quota {
                 usageBar(quota)
                     .frame(height: 7)
                     .padding(.top, showDay ? 2 : 6)
+            } else if quota == nil && counter != .internet {
+                Label(meter.unlimited ? "Forfait illimité" : "Plafond inconnu",
+                      systemImage: meter.unlimited ? "infinity" : "questionmark.circle")
+                    .font(.system(size: compact ? 12 : 14, weight: captionWeight))
+                    .foregroundStyle(accent)
+                    .padding(.top, 3)
             } else if compact && snapshot.issue == nil {
                 Label("Forfait à préciser", systemImage: "slider.horizontal.3")
                     .font(.system(size: 11, weight: captionWeight))
@@ -308,8 +306,8 @@ struct ConsoCard: View {
         }
     }
 
-    private func amount(_ value: DisplayVolume, suffix: String) -> some View {
-        let number = volume(value, size: compact ? 33 : 38)
+    private func amount(_ value: CounterReading.Amount, suffix: String) -> some View {
+        let number = formatted(value, size: compact ? 33 : 38)
         let detail = Text(" " + suffix)
             .font(.system(size: compact ? 13 : (isLight ? 17 : 16), weight: labelWeight, design: .rounded))
             .foregroundColor(secondary)
@@ -318,21 +316,29 @@ struct ConsoCard: View {
 
     @ViewBuilder private func amounts(_ quota: UsageQuota) -> some View {
         let mode = compact ? gaugeMode : gaugeMode.other
-        let (gigabytes, label) = quota.reading(for: mode)
-        let value = DisplayVolume(gigabytes, limitGB: quota.limitGB)
+        let (quantity, label) = quota.reading(for: mode)
+        let value = quota.meter.amount(quantity)
         if compact && !showDay && (!quota.isOver || mode == .used) {
             amount(value, suffix: "/ " + quota.limitText)
                 .accessibilityLabel("\(value.text) \(label) sur \(quota.limitText)")
         } else {
             if compact {
-                amount(value, suffix: label)
+                if counter == .calls && !quota.isOver {
+                    Text(mode == .remaining ? "Reste \(value.text)" : value.text)
+                        .font(.system(size: 24, weight: .bold))
+                        .minimumScaleFactor(0.6)
+                } else {
+                    amount(value, suffix: label)
+                }
             } else {
-                Text("\(value.text) \(label)")
+                let detail = counter == .calls && mode == .remaining && !quota.isOver
+                    ? "Il reste " + value.text : value.text + " " + label
+                Text(detail)
                     .font(.system(size: showDay ? 14 : 15, weight: .medium))
                     .foregroundStyle(isLight ? Palette.ink : secondary)
             }
             if showDay || compact {
-                Text("Forfait \(quota.limitText)")
+                Text(quota.allowanceLabel)
                     .font(.system(size: statusSize, weight: captionWeight))
                     .foregroundStyle(secondary)
             }
@@ -342,7 +348,7 @@ struct ConsoCard: View {
     @ViewBuilder private var symbol: some View {
         if let quota {
             gaugeRing(quota)
-        } else if snapshot.meter != nil && snapshot.issue == nil {
+        } else if counter == .internet && snapshot.meter != nil && snapshot.issue == nil {
             VStack(spacing: 6) {
                 Image(systemName: "slider.horizontal.3").font(.title2)
                 Text("Forfait à préciser")
@@ -358,7 +364,7 @@ struct ConsoCard: View {
             Circle()
                 .fill(badge)
                 .overlay {
-                    Image(systemName: actionIcon)
+                    Image(systemName: selected != nil || snapshot.issue == nil ? counter.icon : actionIcon)
                         .font(.system(size: 36, weight: .medium))
                         .foregroundStyle(accent)
                         .widgetAccentable()
@@ -395,8 +401,8 @@ struct ConsoCard: View {
 
     private func gaugeRing(_ quota: UsageQuota) -> some View {
         let progress = redaction.isEmpty ? quota.fraction(for: gaugeMode) : 0
-        let (gigabytes, label) = quota.reading(for: gaugeMode)
-        let value = DisplayVolume(gigabytes, limitGB: quota.limitGB)
+        let (quantity, label) = quota.reading(for: gaugeMode)
+        let value = quota.meter.amount(quantity)
         let over = redaction.isEmpty && quota.isOver
         return GeometryReader { geo in
             let side = geo.size.width
@@ -417,7 +423,7 @@ struct ConsoCard: View {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .font(.system(size: 14, weight: .bold))
                     }
-                    volume(value, size: side * 0.26, unitScale: 0.7)
+                    formatted(value, size: side * 0.26, unitScale: 0.7)
                         .minimumScaleFactor(0.4)
                         .foregroundStyle(over ? warning : foreground)
                     Text(label)
@@ -441,8 +447,18 @@ struct ConsoCard: View {
                     .foregroundStyle(warning)
             }
             HStack(spacing: isLight ? 7 : 4) {
-                if let quota, !showDay {
-                    Text(compact ? quota.usageLabel(for: gaugeMode) : "Forfait " + quota.limitText)
+                if counter == .all && !showDay {
+                    if compact, let meter = snapshot.meter {
+                        Text(meter.shortTitle.replacing("Internet en ", with: "Internet "))
+                            .fontWeight(labelWeight)
+                            .foregroundStyle(accent)
+                    } else if !compact {
+                        Text("Consommé / forfait")
+                            .foregroundStyle(accent)
+                    }
+                    Spacer(minLength: 0)
+                } else if let quota, !showDay {
+                    Text(compact ? quota.usageLabel(for: gaugeMode) : quota.allowanceLabel)
                         .fontWeight(compact ? labelWeight : .medium)
                         .foregroundStyle(quota.isOver && redaction.isEmpty ? warning : accent)
                         .frame(maxWidth: .infinity, alignment: .leading)

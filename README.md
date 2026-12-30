@@ -1,8 +1,14 @@
 # YouPrice – Suivi de ma consommation
 
-Application iPhone indépendante pour iOS 17 ou plus récent. Le widget affiche la ligne masquée, la zone suivie, le volume de données et l’heure du dernier relevé. Chaque exemplaire peut suivre une ligne différente.
+Application iPhone indépendante pour iOS 17 ou plus récent. Chaque widget peut suivre une ligne et un compteur différents. Les deux tailles proposent **Internet**, **SMS**, **Appels** et **Tous les compteurs**.
 
-Par défaut, la jauge se remplit à mesure que vous consommez des données. Choisissez **Volume restant** pour qu’elle se vide au fil du mois. Ce choix s’applique à la barre du petit widget et à l’anneau du format moyen. Le format moyen affiche aussi l’autre volume à gauche.
+**Tous les compteurs** réunit le volume Internet, le nombre de SMS envoyés et la durée des appels sur trois lignes. Chaque ligne affiche la consommation puis le plafond. Le symbole **∞** signifie illimité. Un tiret indique une valeur absente ou ambiguë. Le numéro reste masqué.
+
+![Les trois compteurs et les jauges individuelles avec des relevés fictifs](Docs/Compteurs-Clair.png)
+
+[Voir les mêmes exemples en mode sombre](Docs/Compteurs-Sombre.png) ou [le petit widget avec appels et SMS illimités](Docs/Compteurs-Illimites.png).
+
+Pour un compteur individuel, la jauge se remplit à mesure que vous consommez. Choisissez **Restant** pour qu’elle se vide au fil du mois. Ce choix s’applique à la barre du petit widget et à l’anneau du format moyen. Si le plafond est inconnu ou illimité, le widget affiche la consommation sans jauge.
 
 Les volumes entre 0 et 1 Go s’affichent en Mo, par exemple « 175 Mo / 20 Go ». À zéro, le widget reprend l’unité du forfait.
 
@@ -20,26 +26,28 @@ Voir l’application avec des données d’exemple en [mode sombre](Docs/Accueil
 4. Dans **YouPrice Conso**, toucher **Se connecter à YouPrice** et s’identifier directement sur le portail. Le [remplissage automatique d’iOS](https://support.apple.com/fr-fr/guide/iphone/iphf9219d8c9/ios) peut proposer les identifiants enregistrés pour l’espace client. Si YouPrice demande un code, le saisir dans cette même fenêtre. Choisir la ligne active et le compteur souhaités si plusieurs sont proposés.
 5. Sur l’écran d’accueil, maintenir une zone vide, ouvrir la galerie de widgets, chercher **YouPrice Conso** et ajouter le petit ou le moyen format.
 6. Maintenir le doigt sur le widget, toucher **Modifier le widget** puis **Ligne**. Choisir le numéro masqué ou **Ligne de l’app** pour suivre le choix par défaut. Répéter pour chaque widget.
-7. Dans **Jauge**, choisir **Volume consommé** ou **Volume restant**. Pour un forfait de 100 Go dont 37,9 Go consommés, l’anneau du format moyen affiche « 37,9 Go utilisés » ou « 62,1 Go restants ». Le pourcentage reste disponible avec VoiceOver et s’affiche sous la barre du petit format.
-8. Si la jauge affiche **Forfait à préciser**, renseigner le volume total dans **Forfait (Go)** dans les mêmes réglages. Dans l’exemple précédent, saisir 100.
+7. Dans **Compteur**, choisir **Internet**, **SMS**, **Appels** ou **Tous les compteurs**. Les widgets existants conservent la vue Internet.
+8. Pour un compteur individuel, choisir **Consommé** ou **Restant** dans **Jauge**. Pour un forfait de 100 Go dont 37,9 Go consommés, l’anneau du format moyen affiche « 37,9 Go utilisés » ou « 62,1 Go restants ». Le pourcentage reste disponible avec VoiceOver et s’affiche sous la barre du petit format.
+9. Si la jauge Internet affiche **Forfait à préciser**, renseigner le volume total dans **Forfait (Go)** dans les mêmes réglages. Dans l’exemple précédent, saisir 100.
 
 En cas de mise à jour, lancer la nouvelle version de l’app et toucher **Actualiser**. Les widgets existants suivent la ligne par défaut jusqu’à configuration. Si le menu de modification n’apparaît pas, retirer puis ajouter à nouveau le widget sur l’écran d’accueil.
 
-Comparer les Go affichés, le territoire et la ligne avec le suivi YouPrice. Ne jamais transmettre de jeton, cookie, mot de passe, code, réponse JSON brute ou capture de l’espace client à un tiers.
+Comparer les compteurs, les plafonds, le territoire et la ligne avec le suivi YouPrice. Ne jamais transmettre de jeton, cookie, mot de passe, code, réponse JSON brute ou capture de l’espace client à un tiers.
 
 ## Utilisation
 
 - **Reconnexion**. À l’ouverture du formulaire, l’app place le curseur dans « Adresse mail » si le champ est disponible et que vous n’avez pas commencé à interagir avec la page. Avec VoiceOver, la sélection reste manuelle. Si le clavier reste fermé, toucher le champ. La touche « Suivant » passe au mot de passe. Le formulaire s’adapte à la place disponible et reste défilable.
 - **Remplissage automatique d’iOS**. Toucher la clé « Mots de passe » au-dessus du clavier. Un compte proposé dans Safari peut ne pas apparaître directement dans l’app. Si nécessaire, choisir « Autres mots de passe » et rechercher « YouPrice ». Valider avec Face ID ou Touch ID si iOS le demande, puis toucher « Se connecter ». Le bouton **?** donne accès à l’aide et aux réglages. L’app ne conserve aucune copie du mot de passe.
 - **Actualiser** demande un nouveau relevé. Toucher le widget ouvre l’app et déclenche la lecture ou la reconnexion selon la session. iOS garde la main sur le calendrier des actualisations automatiques. Le widget demande un passage après 30 minutes pendant une session active. Chaque ligne dispose d’un cache de 15 minutes pour les actualisations automatiques.
-- **Ligne par défaut** pilote les widgets laissés sur **Ligne de l’app**. Toucher un widget configuré ouvre sa ligne sans modifier la ligne par défaut. Le réglage **Compteur** s’applique à une seule ligne et à tous les widgets qui la suivent. Une nouvelle ligne épinglée commence sur le compteur national s’il est identifiable sans ambiguïté.
-- **Jauge** se règle séparément pour chaque widget, même si plusieurs suivent la même ligne. En cas de dépassement, la jauge de consommation reste pleine et celle du volume restant reste vide. Le solde indique alors les Go de dépassement.
+- **Ligne par défaut** pilote les widgets laissés sur **Ligne de l’app**. Toucher un widget ouvre sa ligne et son compteur sans modifier la ligne par défaut. Le sélecteur de l’app permet de prévisualiser les vues. Les réglages de chaque widget se font sur l’écran d’accueil.
+- **Zone Internet** s’applique à tous les widgets de cette ligne. Une nouvelle ligne épinglée commence sur le compteur national s’il est identifiable sans ambiguïté. Les SMS et les appels privilégient le total national, à défaut un total unique sans indication de zone. L’app ne cumule pas les zones, les SMS avec les MMS ou les sous-totaux.
+- **Jauge** se règle séparément pour chaque widget individuel. En cas de dépassement, la jauge de consommation reste pleine et celle du solde reste vide. Le solde indique alors le dépassement dans l’unité du compteur.
 - **Forfait (Go)** sert uniquement de solution de repli pour cet exemplaire. Un plafond fourni par YouPrice reste prioritaire. Vérifier la valeur en cas de changement de forfait, de ligne ou de zone. L’app conserve les relevés de YouPrice sans y incorporer la valeur manuelle du widget.
 - **Ligne indisponible** signifie que la ligne choisie n’est plus identifiée. Aucun autre numéro ne lui est substitué. Choisir à nouveau la ligne dans les réglages du widget. Une reconnexion après expiration conserve les préférences des lignes toujours actives. Après un effacement volontaire, configurer à nouveau les widgets.
 - **Session expirée** invite à s’identifier de nouveau. YouPrice peut reconnaître cet iPhone et demander moins souvent un code par e-mail. Cette reconnaissance ne prolonge pas la session. L’app tient compte de la date d’expiration du jeton, si présente, et des réponses HTTP 401 ou 403.
 - **Hors connexion** ou **Service indisponible** conserve le dernier relevé daté de la même ligne. Sa date est l’heure de la lecture par l’app, sans garantie de comptabilisation immédiate chez YouPrice. Au bout de six heures ou au changement de mois à Paris, un relevé ancien est signalé.
 - **Trop de requêtes** suspend les nouvelles demandes pendant au moins cinq minutes. **Aucune ligne active** nécessite de vérifier l’activation ou de réessayer ultérieurement.
-- **Relevé illisible** signale un format inconnu ou l’absence de volume identifiable. Un compteur sans unité exploitable est ignoré. Si aucune limite n’est connue ou renseignée, le widget affiche la consommation seule avec la mention « Forfait à préciser ».
+- **Relevé illisible** signale un format inconnu ou l’absence de tout compteur identifiable. Si le relevé est partiel, seuls les compteurs présents sont actualisés et les autres sont indiqués comme manquants.
 - Dans **À propos** (bouton ⓘ), **Réinitialiser** efface après confirmation la session, les lignes, les relevés et les données web du profil de connexion. Le widget reçoit une demande de rechargement. Utiliser cette commande avant de désinstaller l’app. Elle ne modifie ni le forfait, ni les sessions de Safari, ni les identifiants enregistrés dans Mots de passe.
 
 ## Données et limites
@@ -48,11 +56,13 @@ L’app ouvre le [portail indiqué par YouPrice](https://www.youprice.fr/contact
 
 Les navigations restent sur `espace-client.youprice.fr`. Le filtre de ressources et la politique de sécurité n’autorisent pour le réseau que ce portail et `api.youprice.fr` en HTTPS. Les services externes, dont les outils de mesure d’audience, sont bloqués. Cela peut gêner certaines fonctions comme les CAPTCHA. Si nécessaire, effectuer une réinitialisation de mot de passe séparément sur le site officiel.
 
-Après une connexion réussie, l’app lit uniquement le jeton du stockage web sur la route du suivi conso. Elle ne lit ni le mot de passe ni le code de validation. Elle consulte la liste des lignes actives et les compteurs d’une ligne retournée par cette liste. Si l’unique compteur Internet national n’indique pas de plafond, elle recherche le produit actif correspondant au numéro dans les commandes YouPrice et consulte les détails du produit. Seul un plafond unique et positif est retenu. Les données de commande et la fiche produit ne sont pas enregistrées. Ces requêtes utilisent une session éphémère, sans cookies persistants, sans cache disque et sans redirection. Aucun serveur intermédiaire, outil analytique ou mécanisme de télémétrie n’est intégré.
+Après une connexion réussie, l’app lit uniquement le jeton du stockage web sur la route du suivi conso. Elle ne lit ni le mot de passe ni le code de validation. Elle consulte la liste des lignes actives et les compteurs d’une ligne retournée par cette liste. Si le plafond du compteur Internet national, des SMS ou des appels manque, l’app recherche le produit actif correspondant à la ligne dans les commandes YouPrice. Elle consulte sa fiche une seule fois pour les trois compteurs. Les données de commande et la fiche produit ne sont pas enregistrées. Ces requêtes utilisent une session éphémère, sans cookies persistants, sans cache disque et sans redirection. Aucun serveur intermédiaire, outil analytique ou mécanisme de télémétrie n’est intégré.
 
 Le jeton, les numéros, les derniers compteurs et les préférences occupent un seul élément du [trousseau partagé](https://developer.apple.com/documentation/security/sharing-access-to-keychain-items-among-a-collection-of-apps). Il est non synchronisable et protégé par [AfterFirstUnlockThisDeviceOnly](https://developer.apple.com/documentation/security/ksecattraccessibleafterfirstunlockthisdeviceonly). Après redémarrage, l’iPhone doit avoir été déverrouillé au moins une fois. Le widget peut ensuite faire ses lectures en arrière-plan. WidgetKit utilise un identifiant local aléatoire, le libellé masqué et les champs d’affichage du relevé. iOS garde la configuration de chaque exemplaire, y compris le plafond facultatif saisi dans ses réglages. L’aperçu peut être visible par toute personne ayant accès à l’écran d’accueil.
 
-L’intégration repose sur les appels observés dans le code public du portail. Il n’y a pas de garantie de stabilité de cette interface. Le serveur peut demander une nouvelle validation ou changer de format. Les volumes utilisent des multiples décimaux et les lignes prises en charge sont les mobiles français en 06 ou 07, y compris au format international. Les appels, SMS et montants facturés ne sont pas interprétés comme des données mobiles.
+L’intégration repose sur les appels observés dans le code public du portail. Il n’y a pas de garantie de stabilité de cette interface. Le serveur peut demander une nouvelle validation ou changer de format. Les volumes utilisent des multiples décimaux et les lignes prises en charge sont les mobiles français en 06 ou 07, y compris au format international.
+
+Les trois consommations proviennent du même relevé. Les durées sont conservées en secondes. Les SMS et les appels utilisent en priorité les plafonds de leur rubrique, puis les mentions explicites des services inclus en France dans **Mon forfait**. Une limite par appel ou un nombre de correspondants ne détermine pas le quota mensuel. Si le forfait est ajustable, le widget utilise le palier indiqué avant « Ajustable jusqu’à » dans le suivi. En l’absence de palier explicite, l’app ne déduit aucun plafond Internet de la grille de tarifs ajustables.
 
 ## Vérification et maintenance
 

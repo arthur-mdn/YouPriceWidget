@@ -37,19 +37,29 @@ struct WidgetLineQuery: EntityQuery {
 extension GaugeMode: AppEnum {
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Jauge"
     static let caseDisplayRepresentations: [GaugeMode: DisplayRepresentation] = [
-        .used: "Volume consommé",
-        .remaining: "Volume restant"
+        .used: "Consommé",
+        .remaining: "Restant"
+    ]
+}
+
+extension WidgetCounter: AppEnum {
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Compteur"
+    static let caseDisplayRepresentations: [WidgetCounter: DisplayRepresentation] = [
+        .internet: "Internet", .sms: "SMS", .calls: "Appels", .all: "Tous les compteurs"
     ]
 }
 
 struct ConsoConfiguration: WidgetConfigurationIntent {
     static let title: LocalizedStringResource = "YouPrice Conso"
-    static let description = IntentDescription("Choisissez la ligne et le volume à suivre. Le forfait en Go est facultatif.")
+    static let description = IntentDescription("Suivez un compteur ou les trois consommations de la ligne sur un seul widget.")
 
     @Parameter(title: "Ligne", description: "Par défaut, ce widget suit la ligne choisie dans l’app.")
     var line: WidgetLine?
 
-    @Parameter(title: "Jauge", description: "Volume affiché dans l’anneau ou au-dessus de la barre.", default: .used)
+    @Parameter(title: "Compteur", description: "Le mode « Tous les compteurs » réunit les consommations et leurs plafonds.", default: .internet)
+    var counter: WidgetCounter
+
+    @Parameter(title: "Jauge", description: "Si le forfait est illimité ou le plafond inconnu, la consommation reste affichée.", default: .used)
     var gaugeMode: GaugeMode
 
     @Parameter(title: "Forfait (Go)",
@@ -58,17 +68,36 @@ struct ConsoConfiguration: WidgetConfigurationIntent {
     var allowance: Double?
 
     static var parameterSummary: some ParameterSummary {
-        Summary {
-            \.$line
-            \.$gaugeMode
-            \.$allowance
+        Switch(\.$counter) {
+            Case(.internet) {
+                Summary {
+                    \.$line
+                    \.$counter
+                    \.$gaugeMode
+                    \.$allowance
+                }
+            }
+            Case(.all) {
+                Summary {
+                    \.$line
+                    \.$counter
+                    \.$allowance
+                }
+            }
+            DefaultCase {
+                Summary {
+                    \.$line
+                    \.$counter
+                    \.$gaugeMode
+                }
+            }
         }
     }
 
     var lineID: String? { line?.id == WidgetLine.appLine.id ? nil : line?.id }
 
     var fallbackLimitGB: Double? {
-        guard let allowance, allowance.isFinite, allowance > 0 else { return nil }
+        guard counter.includesInternet, let allowance, allowance.isFinite, allowance > 0 else { return nil }
         return allowance
     }
 }
@@ -77,37 +106,45 @@ private struct ConsoEntry: TimelineEntry {
     let date: Date
     let snapshot: WidgetSnapshot
     let gaugeMode: GaugeMode
+    let counter: WidgetCounter
 }
 
 private struct ConsoProvider: AppIntentTimelineProvider {
     func placeholder(in context: Context) -> ConsoEntry {
-        ConsoEntry(date: .now, snapshot: .example, gaugeMode: .used)
+        ConsoEntry(date: .now, snapshot: .example, gaugeMode: .used, counter: .internet)
     }
 
     func snapshot(for configuration: ConsoConfiguration, in context: Context) async -> ConsoEntry {
         let snapshot = context.isPreview ? WidgetSnapshot.example
             : UsageStore.cached(lineID: configuration.lineID, fallbackLimitGB: configuration.fallbackLimitGB)
-        return ConsoEntry(date: .now, snapshot: snapshot, gaugeMode: configuration.gaugeMode)
+        return ConsoEntry(date: .now, snapshot: snapshot.forCounter(configuration.counter),
+                          gaugeMode: configuration.gaugeMode, counter: configuration.counter)
     }
 
     func timeline(for configuration: ConsoConfiguration, in context: Context) async -> Timeline<ConsoEntry> {
         var snapshot = await UsageStore.refreshWidget(lineID: configuration.lineID, fallbackLimitGB: configuration.fallbackLimitGB)
+            .forCounter(configuration.counter)
         let now = Date()
         if let expires = snapshot.expiresAt, expires <= now { snapshot.issue = .expired }
-        let mode = configuration.gaugeMode
-        var entries = [ConsoEntry(date: now, snapshot: snapshot, gaugeMode: mode)]
+        func entry(_ date: Date, _ value: WidgetSnapshot) -> ConsoEntry {
+            ConsoEntry(date: date, snapshot: value, gaugeMode: configuration.gaugeMode, counter: configuration.counter)
+        }
+        var entries = [entry(now, snapshot)]
         // Programmer les changements locaux même si iOS diffère le prochain accès réseau.
         if snapshot.issue == nil, let stale = snapshot.staleAt, stale > now,
            stale < (snapshot.expiresAt ?? .distantFuture) {
-            entries.append(ConsoEntry(date: stale, snapshot: snapshot, gaugeMode: mode))
+            entries.append(entry(stale, snapshot))
         }
         if let expires = snapshot.expiresAt, expires > now, snapshot.issue != .expired {
             var expired = snapshot
             expired.issue = .expired
-            entries.append(ConsoEntry(date: expires, snapshot: expired, gaugeMode: mode))
+            entries.append(entry(expires, expired))
         }
         let policy: TimelineReloadPolicy
         switch snapshot.issue {
+        case .selectMeter where configuration.counter == .all:
+            // Laisser les SMS et appels s’actualiser tant que la zone reste à choisir.
+            policy = .after(now.addingTimeInterval(30 * 60))
         case .signedOut, .expired, .selectLine, .selectMeter, .lineUnavailable, .noLines, .storage:
             // L’app demandera un rechargement après intervention de l’utilisateur.
             policy = .never
@@ -124,9 +161,9 @@ private struct WidgetContent: View {
 
     var body: some View {
         ConsoCard(snapshot: entry.snapshot, date: entry.date, compact: family == .systemSmall,
-                  gaugeMode: entry.gaugeMode)
+                  gaugeMode: entry.gaugeMode, counter: entry.counter)
             .containerBackground(for: .widget) { ConsoCard.background }
-            .widgetURL(entry.snapshot.actionURL)
+            .widgetURL(entry.snapshot.actionURL(for: entry.counter))
     }
 }
 
@@ -137,7 +174,7 @@ struct ConsoWidget: Widget {
             WidgetContent(entry: entry)
         }
         .configurationDisplayName("YouPrice Conso")
-        .description("Choisissez une ligne et affichez le volume consommé ou restant dans la jauge.")
+        .description("Suivez Internet, vos SMS et vos appels, séparément ou ensemble.")
         .supportedFamilies([.systemSmall, .systemMedium])
         .contentMarginsDisabled()
     }

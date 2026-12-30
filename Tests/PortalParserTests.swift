@@ -22,7 +22,10 @@ final class PortalParserTests: XCTestCase {
           ]}
         ]}
         """#.utf8)
-        let meters = try PortalParser.meters(from: data)
+        let report = try PortalParser.report(from: data)
+        XCTAssertEqual(report.calls, CommunicationMeter(used: 3_720, quota: .unlimited))
+        XCTAssertNil(report.sms)
+        let meters = report.meters
         XCTAssertEqual(meters.count, 2)
         let first = try XCTUnwrap(meters.first)
         let last = try XCTUnwrap(meters.last)
@@ -33,6 +36,135 @@ final class PortalParserTests: XCTestCase {
         XCTAssertEqual(last.usedGB, 1.2505, accuracy: 1e-8)
         XCTAssertEqual(last.limitGB, 20)
         XCTAssertNotEqual(first.id, last.id)
+    }
+
+    func testFrenchPortalCountersWithUnspecifiedCommunicationQuotas() throws {
+        for extra in ["", #",{"libelle":"MMS en France","valeur":"6"}"#] {
+            let data = Data(#"""
+            {"categories":[{"libelle":"En France métropolitaine","sousCategories":[
+              {"libelle":"Internet mobile","detais":[
+                {"valeur":"34,2 GO","valeurRef":"80 GO Ajustable jusqu'à 120 GO"}]},
+              {"libelle":"Appels","detais":[
+                {"libelle":"Heures d'appel en France","valeur":"01:23:45"}]},
+              {"libelle":"MMS/SMS","detais":[
+                {"libelle":"SMS en France","valeur":"57"}\#(extra)]}
+            ]}]}
+            """#.utf8)
+            let report = try PortalParser.report(from: data)
+            XCTAssertEqual(report.meters.map(\.usedGB), [34.2])
+            XCTAssertEqual(report.meters.first?.limitGB, 80)
+            XCTAssertEqual(report.calls, CommunicationMeter(used: 5_025, quota: .unknown))
+            XCTAssertEqual(report.sms, CommunicationMeter(used: 57, quota: .unknown))
+        }
+    }
+
+    func testAdjustableVolumeRequiresBothUnitsAndConsistentTiers() throws {
+        let readings = try details(#"""
+        {"valeur":"10 Go","valeurRef":"50 GO Ajustable jusqu’à 200 GO"},
+        {"valeur":"10 Go","valeurRef":"200 GO Ajustable jusqu'à 50 GO"},
+        {"valeur":"10 Go","valeurRef":"50 Ajustable jusqu'à 200 GO"},
+        {"valeur":"10 Go","valeurRef":"50 GO Ajustable jusqu'à 200 GO + 5 GO"}
+        """#)
+        XCTAssertEqual(readings.map(\.limitGB), [50, nil, nil, nil])
+    }
+
+    func testPlanUsesOnlyUnambiguousDomesticBenefitsForMissingQuotas() {
+        let sample = UsageReport(meters: [], sms: .init(used: 32, quota: .unknown), calls: .init(used: 95, quota: .unknown))
+        var result = sample
+        PortalParser.applyDomesticAllowances("100 SMS, 2 h d’appels vers la France métropolitaine.", to: &result)
+        XCTAssertEqual(result.sms?.quota, .limited(100))
+        XCTAssertEqual(result.calls?.quota, .limited(7200))
+        PortalParser.applyDomesticAllowances("Appels et SMS/MMS illimités", to: &result)
+        XCTAssertEqual(result.sms?.quota, .limited(100))
+        XCTAssertEqual(result.calls?.quota, .limited(7200))
+
+        for text in ["2h par appel, 200 destinataires SMS", "Appels et SMS/MMS illimités depuis l’étranger",
+                     "Appels illimités, 120 min d'appels, 50 SMS, 200 SMS", "1,5 h d’appels, 25 SMS/MMS"] {
+            var ambiguous = sample
+            PortalParser.applyDomesticAllowances(text, to: &ambiguous)
+            XCTAssertEqual(ambiguous, sample, text)
+        }
+    }
+
+    func testReportKeepsNationalCountersSeparateFromRoamingAndMMS() throws {
+        let data = Data(#"""
+        {"categories":[
+          {"libelle":"Europe / DOM","sousCategories":[{"detais":[
+            {"libelle":"SMS","valeur":89,"valeurRef":100},
+            {"libelle":"Voix","valeur":"00:10:01","valeurRef":"2 h"}]}]},
+          {"libelle":"France métropolitaine","sousCategories":[
+            {"libelle":"SMS / MMS","detais":[
+              {"libelle":"SMS","valeur":42,"valeurRef":"100 SMS"},
+              {"libelle":"MMS","valeur":7}]},
+            {"libelle":"Appels","detais":[{"valeur":"1:05:12","valeurRef":"2 h"}]},
+            {"libelle":"Internet","detais":[{"valeur":"37,9 Go","valeurRef":"100 Go"}]}
+          ]},
+          {"sousCategories":[{"detais":[{"libelle":"SMS","valeur":131}]}]}
+        ]}
+        """#.utf8)
+        let report = try PortalParser.report(from: data)
+        XCTAssertEqual(report.sms, CommunicationMeter(used: 42, quota: .limited(100)))
+        XCTAssertEqual(report.calls, CommunicationMeter(used: 3_912, quota: .limited(7_200)))
+        XCTAssertEqual(report.meters, try PortalParser.meters(from: data))
+        XCTAssertEqual(report.meters.map(\.usedGB), [37.9])
+    }
+
+    func testSMSCountAndQuotaWithoutData() throws {
+        for (row, expected) in [
+            (#"{"libelle":"SMS","valeur":0,"valeurRef":10}"#, CommunicationMeter(used: 0, quota: .limited(10))),
+            (#"{"valeur":56,"valeurRef":"100 SMS"}"#, CommunicationMeter(used: 56, quota: .limited(100))),
+            (#"{"valeur":"1 250 SMS envoyés sur 1 000 SMS"}"#, CommunicationMeter(used: 1_250, quota: .limited(1_000))),
+            (#"{"libelle":"SMS","valeur":"21 / illimités"}"#, CommunicationMeter(used: 21, quota: .unlimited)),
+            (#"{"libelle":"SMS","valeur":"3","valeurRef":"∞"}"#, CommunicationMeter(used: 3, quota: .unlimited)),
+            (#"{"libelle":"SMS illimités","valeur":"14"}"#, CommunicationMeter(used: 14, quota: .unlimited)),
+            (#"{"libelle":"SMS · Quota de 150 SMS","valeur":8}"#, CommunicationMeter(used: 8, quota: .limited(150))),
+            (#"{"libelle":"SMS · Plafond 120 SMS","valeur":8,"valeurRef":100}"#, CommunicationMeter(used: 8, quota: .unknown)),
+            (#"{"libelle":"SMS","valeur":"23"}"#, CommunicationMeter(used: 23, quota: .unknown)),
+            (#"{"libelle":"SMS","valeur":9,"valeurRef":0}"#, CommunicationMeter(used: 9, quota: .unknown)),
+            (#"{"libelle":"SMS","valeur":"8/100","valeurRef":200}"#, CommunicationMeter(used: 8, quota: .unknown)),
+            (#"{"libelle":"SMS illimités","valeur":8,"valeurRef":200}"#, CommunicationMeter(used: 8, quota: .unknown)),
+            (#"{"libelle":"SMS","valeur":4,"valeurRef":"200 destinataires"}"#, CommunicationMeter(used: 4, quota: .unknown))
+        ] {
+            let report = try reportDetails(row)
+            XCTAssertEqual(report, UsageReport(meters: [], sms: expected), row)
+            XCTAssertFalse(report.isEmpty)
+        }
+    }
+
+    func testCallsInWholeSecondsAndQuotaWithoutData() throws {
+        for (row, expected) in [
+            (#"{"libelle":"Appels","valeur":"0:00:00","valeurRef":"01:30:00"}"#, CommunicationMeter(used: 0, quota: .limited(5_400))),
+            (#"{"libelle":"Voix","valeur":"28h05m10s / 30h"}"#, CommunicationMeter(used: 101_110, quota: .limited(108_000))),
+            (#"{"libelle":"Appels","valeur":"1 heure 2 minutes 03 secondes sur 120 min"}"#, CommunicationMeter(used: 3_723, quota: .limited(7_200))),
+            (#"{"libelle":"Appels (minutes)","valeur":90,"valeurRef":120}"#, CommunicationMeter(used: 5_400, quota: .limited(7_200))),
+            (#"{"libelle":"Voix","valeur":"15 s","valeurRef":"Appels illimités"}"#, CommunicationMeter(used: 15, quota: .unlimited)),
+            (#"{"libelle":"Appels nationaux illimités","valeur":"15 s"}"#, CommunicationMeter(used: 15, quota: .unlimited)),
+            (#"{"libelle":"Appels · Forfait 2 heures d’appels","valeur":"35 min"}"#, CommunicationMeter(used: 2_100, quota: .limited(7_200))),
+            (#"{"libelle":"Appels","valeur":"2 h 15","valeurRef":"3 h par appel"}"#, CommunicationMeter(used: 8_100, quota: .unknown)),
+            (#"{"libelle":"Appels","valeur":"90 mn","valeurRef":120}"#, CommunicationMeter(used: 5_400, quota: .unknown))
+        ] {
+            XCTAssertEqual(try reportDetails(row), UsageReport(meters: [], calls: expected), row)
+        }
+        let data = Data(#"{"categories":[{"sousCategories":[{"libelle":"Appels","detais":[{"libelle":"Secondes","valeur":71}]}]}]}"#.utf8)
+        XCTAssertEqual(try PortalParser.report(from: data).calls, CommunicationMeter(used: 71, quota: .unknown))
+    }
+
+    func testCommunicationCountersRequireUnambiguousUsage() throws {
+        for row in [
+            #"{"libelle":"SMS/MMS","valeur":28}"#, #"{"libelle":"SMS restants","valeur":55}"#,
+            #"{"valeur":"90 SMS / MMS"}"#, #"{"libelle":"SMS+","valeur":3}"#,
+            #"{"libelle":"SMS hors forfait","valeur":8}"#, #"{"libelle":"SMS en Europe","valeur":"32 SMS"}"#,
+            #"{"libelle":"SMS reçus","valeur":18}"#, #"{"libelle":"SMS","valeur":"12,80 €"}"#,
+            #"{"libelle":"SMS","valeur":0.9}"#, #"{"libelle":"SMS","valeur":-1}"#,
+            #"{"libelle":"SMS","valeur":null}"#, #"{"libelle":"Nombre de destinataires SMS","valeur":127}"#,
+            #"{"libelle":"SMS","valeur":1},{"libelle":"SMS","valeur":2}"#,
+            #"{"libelle":"Appels internationaux","valeur":"15 min"}"#,
+            #"{"libelle":"Appels","valeur":"2:61:00"}"#, #"{"libelle":"Appels","valeur":"1h 90min"}"#,
+            #"{"libelle":"Appels","valeur":"999999999999999999999 h"}"#,
+            #"{"libelle":"Appels","valeur":120}"#, #"{"libelle":"Voix","valeur":"2,90 €"}"#
+        ] {
+            XCTAssertTrue(try reportDetails(row).isEmpty, row)
+        }
     }
 
     func testAllowancesUnitsAndOverage() throws {
@@ -153,8 +285,12 @@ final class PortalParserTests: XCTestCase {
         }
     }
 
-    private func details(_ rows: String) throws -> [UsageMeter] {
+    private func reportDetails(_ rows: String) throws -> UsageReport {
         let report = #"{"categories":[{"sousCategories":[{"detais":[\#(rows)]}]}]}"#
-        return try PortalParser.meters(from: Data(report.utf8))
+        return try PortalParser.report(from: Data(report.utf8))
+    }
+
+    private func details(_ rows: String) throws -> [UsageMeter] {
+        try reportDetails(rows).meters
     }
 }

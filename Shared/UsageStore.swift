@@ -79,8 +79,8 @@ struct UsageStore: Sendable {
     func refresh(automatic: Bool = false, now: Date = .now, lineID: String? = nil) async -> UsageState {
         let state = load(now: now).viewing(lineID)
         guard let session = state.session else { return state }
-        if state.issue == .selectLine || state.issue == .selectMeter ||
-            (state.issue == .lineUnavailable && !state.lines.isEmpty) {
+        // Calls and SMS can refresh while the Internet zone is still undecided.
+        if state.issue == .selectLine || (state.issue == .lineUnavailable && !state.lines.isEmpty) {
             return state
         }
         if let limit = state.rateLimitedAt, (0..<300).contains(now.timeIntervalSince(limit)) {
@@ -104,22 +104,13 @@ struct UsageStore: Sendable {
             guard verified.session?.token == session.token, let number = verified.line,
                   let recordID = verified.record?.id, active.contains(number) else { return verified }
             target = number
-            let values = try await api.meters(line: number, session: session)
-            guard !values.isEmpty else { throw PortalError.invalidResponse }
+            let report = try await api.report(line: number, session: session)
+            guard !report.isEmpty else { throw PortalError.invalidResponse }
             let key = UsageState.key(number)
             return change(session) { current in
                 guard var record = current.records[key], record.id == recordID,
                       (record.attemptedAt ?? .distantPast) <= now else { return }
-                let firstReading = record.meters.isEmpty && record.meterID == nil
-                record.receive(values, at: now)
-                // A newly pinned line can start directly on its unique domestic data meter.
-                if lineID != nil && firstReading && record.meterID == nil {
-                    let domestic = values.filter { $0.shortTitle == "Internet en France" }
-                    if domestic.count == 1 {
-                        record.meterID = domestic[0].id
-                        record.issue = nil
-                    }
-                }
+                record.receive(report, at: now, preferDomestic: lineID != nil)
                 record.attemptedAt = now
                 current.records[key] = record
             }.viewing(lineID)

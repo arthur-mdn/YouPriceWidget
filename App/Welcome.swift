@@ -39,7 +39,7 @@ struct PreviewGallery: View {
                         .scaleEffect(x: 1 + CGFloat(index) * 0.085, y: 1)
                         .rotationEffect(.degrees(-12))
                 }
-                ConsoCard(snapshot: .example, date: .now, compact: compact)
+                ConsoCard(snapshot: .example, date: .now, compact: compact, counter: compact ? .all : .internet)
                     .frame(maxWidth: compact ? 162 : 352)
                     .frame(height: 162)
                     .background(ConsoCard.background)
@@ -112,8 +112,11 @@ struct AboutView: View {
                         Text("Sur l’écran d’accueil, maintenez le doigt sur une zone vide puis ouvrez la galerie de widgets. Recherchez « YouPrice Conso » et ajoutez le petit widget ou le moyen.")
                         Text("Maintenez le doigt sur le widget et choisissez « Modifier le widget ». Sélectionnez une ligne pour chaque exemplaire, ou « Ligne de l’app » pour suivre le choix par défaut.")
                     }
-                    DisclosureGroup("Jauge de consommation") {
-                        Text("Maintenez le doigt sur le widget, choisissez « Modifier le widget », puis « Jauge ». Sélectionnez « Volume consommé » ou « Volume restant » pour chaque widget. La barre du petit format et l’anneau du format moyen suivent ce choix.")
+                    DisclosureGroup("Compteurs et jauges") {
+                        Text("Dans « Modifier le widget », touchez « Compteur » et choisissez Internet, SMS, Appels ou Tous les compteurs. Le choix dans l’app sert à prévisualiser chaque vue.")
+                        Text("La vue d’ensemble affiche les trois consommations et leurs plafonds. Le symbole ∞ signifie illimité. Un tiret indique une valeur absente du relevé.")
+                        Text("Pour un seul compteur, choisissez « Consommé » ou « Restant » dans « Jauge ». Si le plafond est inconnu ou illimité, le widget indique la consommation.")
+                        Text("La zone choisie dans l’app concerne Internet. Pour les SMS et les appels, l’app privilégie les totaux en France. Si le relevé ne précise pas les plafonds, l’app vérifie les services inclus en France dans votre forfait.")
                         Text("Si le suivi ne précise pas le plafond, l’app consulte le détail du forfait YouPrice pour les données en France. Si la limite reste inconnue, saisissez le volume inclus dans « Forfait (Go) » en modifiant le widget.")
                         Text("Cette valeur facultative concerne uniquement ce widget. Vérifiez-la en cas de changement de ligne ou de compteur. Le plafond fourni par YouPrice reste prioritaire.")
                     }

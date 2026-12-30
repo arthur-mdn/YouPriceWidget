@@ -15,7 +15,7 @@ enum PortalError: String, Codable, Error, Sendable {
         case .noLines: "Aucune ligne active"
         case .lineUnavailable: "Ligne indisponible"
         case .selectLine: "Ligne à choisir"
-        case .selectMeter: "Compteur à choisir"
+        case .selectMeter: "Compteur Internet à choisir"
         case .locked: "iPhone verrouillé"
         case .storage: "Session inaccessible"
         }
@@ -27,7 +27,7 @@ enum PortalError: String, Codable, Error, Sendable {
         case .expired: "Se reconnecter"
         case .selectLine: "Choisir la ligne"
         case .lineUnavailable: "Modifier le widget"
-        case .selectMeter: "Choisir le compteur"
+        case .selectMeter: "Choisir le compteur Internet"
         case .locked: "Déverrouiller"
         default: "Réessayer"
         }
@@ -40,11 +40,11 @@ enum PortalError: String, Codable, Error, Sendable {
         case .offline: "Vérifiez votre accès à Internet, puis relancez le relevé."
         case .unavailable: "Le portail ne répond pas pour le moment. Réessayez un peu plus tard."
         case .rateLimited: "YouPrice limite les demandes. Patientez avant de réessayer."
-        case .invalidResponse: "Aucun volume de données reconnu. Le suivi peut être en attente ou son format avoir changé."
+        case .invalidResponse: "Aucun compteur reconnu dans le relevé. Le suivi peut être en attente ou son format avoir changé."
         case .noLines: "YouPrice ne signale aucune ligne active. Réessayez après l’activation de votre SIM."
         case .lineUnavailable: "Cette ligne n’est plus disponible. Maintenez le doigt sur le widget, puis choisissez « Modifier le widget » pour sélectionner une autre ligne."
         case .selectLine: "Choisissez la ligne à suivre par défaut."
-        case .selectMeter: "Choisissez les données à afficher sur le widget."
+        case .selectMeter: "Choisissez le compteur Internet à suivre pour cette ligne."
         case .locked: "Déverrouillez votre iPhone après le redémarrage pour accéder au relevé."
         case .storage: "L’app n’a pas pu lire ou enregistrer votre session sur cet iPhone. Réessayez dans un instant."
         }
@@ -60,12 +60,18 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
     var issue: PortalError?
     var expiresAt: Date?
     var lineID: String?
+    var sms: CommunicationMeter?
+    var calls: CommunicationMeter?
+
+    var hasReadings: Bool { meter != nil || sms != nil || calls != nil }
 
     static let signedOut = WidgetSnapshot(issue: .signedOut)
     static var example: Self {
         Self(lineLabel: "•• •• •• 12 34",
              meter: UsageMeter(id: "example", title: "Internet en France", usedGB: 32.4, limitGB: 100),
-             updatedAt: .now)
+             updatedAt: .now,
+             sms: CommunicationMeter(used: 124, quota: .unlimited),
+             calls: CommunicationMeter(used: 83 * 60, quota: .limited(2 * 3600)))
     }
 
     var staleAt: Date? {
@@ -86,6 +92,11 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
         guard let lineID, let uuid = UUID(uuidString: lineID) else { return URL(string: base)! }
         return URL(string: base + "?line=" + uuid.uuidString)!
     }
+
+    func actionURL(for counter: WidgetCounter) -> URL {
+        guard counter != .internet else { return actionURL }
+        return actionURL.appending(queryItems: [URLQueryItem(name: "counter", value: counter.rawValue)])
+    }
 }
 
 // WidgetKit receives a random identifier and a masked label, never the number itself.
@@ -101,16 +112,26 @@ struct LineRecord: Codable, Sendable {
     var updatedAt: Date?
     var attemptedAt: Date?
     var issue: PortalError?
+    var sms: CommunicationMeter?
+    var calls: CommunicationMeter?
 
     var selectedMeter: UsageMeter? { meters.first { $0.id == meterID } }
 
-    mutating func receive(_ values: [UsageMeter], at date: Date) {
-        meters = values
+    mutating func receive(_ report: UsageReport, at date: Date, preferDomestic: Bool) {
+        let firstReading = meters.isEmpty && meterID == nil
+        meters = report.meters
+        sms = report.sms
+        calls = report.calls
         updatedAt = date
-        if selectedMeter == nil {
-            meterID = meterID == nil && values.count == 1 ? values[0].id : nil
+        // Keep the preferred Internet zone if this report only contains SMS or calls.
+        if firstReading && preferDomestic && meters.count > 1 {
+            // A newly pinned line can start on its unique domestic data meter.
+            let domestic = meters.filter { $0.shortTitle == "Internet en France" }
+            if domestic.count == 1 { meterID = domestic[0].id }
+        } else if !meters.isEmpty && selectedMeter == nil {
+            meterID = firstReading && meters.count == 1 ? meters[0].id : nil
         }
-        issue = meterID == nil ? .selectMeter : nil
+        issue = !meters.isEmpty && meterID == nil ? .selectMeter : nil
     }
 }
 
@@ -277,7 +298,8 @@ struct UsageState: Codable, Sendable {
 
     var snapshot: WidgetSnapshot {
         WidgetSnapshot(lineLabel: line.map(label), meter: selectedMeter, updatedAt: updatedAt,
-                       issue: issue, expiresAt: session?.expiresAt, lineID: displayedID)
+                       issue: issue, expiresAt: session?.expiresAt, lineID: displayedID,
+                       sms: record?.sms, calls: record?.calls)
     }
 
     func widgetSnapshot(fallbackLimitGB: Double?) -> WidgetSnapshot {

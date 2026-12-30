@@ -23,19 +23,21 @@ private struct StubAPI: UsageAPI {
         XCTFail("Unexpected request for lines")
         return []
     }
-    var usage: @Sendable (String) throws -> [UsageMeter] = { _ in
+    var usage: @Sendable (String) throws -> UsageReport = { _ in
         XCTFail("Unexpected request for usage")
-        return []
+        return UsageReport(meters: [])
     }
 
     func activeLines(session: PortalSession) async throws -> [String] { try lines(session) }
-    func meters(line: String, session: PortalSession) async throws -> [UsageMeter] { try usage(line) }
+    func report(line: String, session: PortalSession) async throws -> UsageReport { try usage(line) }
 }
 
 private let firstLine = "0600001234"
 private let otherLine = "0700011234"
 private let france = UsageMeter(id: "fr", title: "France", usedGB: 12, limitGB: 50)
 private let europe = UsageMeter(id: "ue", title: "Europe", usedGB: 0.75, limitGB: 10)
+private let texts = CommunicationMeter(used: 37, quota: .unlimited)
+private let voice = CommunicationMeter(used: 3725, quota: .limited(7200))
 
 final class UsageStoreTests: XCTestCase {
     private let vault = MemoryVault()
@@ -73,7 +75,7 @@ final class UsageStoreTests: XCTestCase {
     func testMultipleLinesAndMetersRequireExplicitSelections() async throws {
         let sut = store(StubAPI(lines: { _ in [firstLine, otherLine] }, usage: { line in
             XCTAssertEqual(line, otherLine)
-            return [france, europe]
+            return UsageReport(meters: [france, europe])
         }))
         let connected = await sut.connect(try PortalSession(token: "fixture"))
         XCTAssertEqual(connected.issue, .selectLine)
@@ -98,7 +100,7 @@ final class UsageStoreTests: XCTestCase {
         let result = await empty.connect(try PortalSession(token: "fixture"))
         XCTAssertEqual(result.issue, .noLines)
         XCTAssertNil(result.snapshot.meter)
-        let available = store(StubAPI(lines: { _ in [firstLine] }, usage: { _ in [france] }))
+        let available = store(StubAPI(lines: { _ in [firstLine] }, usage: { _ in .init(meters: [france]) }))
         let state = await available.refresh()
         XCTAssertNil(state.issue)
         XCTAssertEqual(state.line, firstLine)
@@ -120,7 +122,7 @@ final class UsageStoreTests: XCTestCase {
         try seed()
         let sut = store(StubAPI(lines: { _ in [firstLine, otherLine] }, usage: { line in
             if line == otherLine { throw PortalError.offline }
-            return [france]
+            return UsageReport(meters: [france])
         }))
         let ready = await sut.refresh()
         XCTAssertEqual(ready.snapshot.meter, france)
@@ -134,17 +136,71 @@ final class UsageStoreTests: XCTestCase {
 
     func testMeterDisappearingRequiresNewChoiceAndDoesNotShowOldValue() async throws {
         try seed()
-        let state = await store(StubAPI(lines: { _ in [firstLine] }, usage: { _ in [europe] })).refresh()
+        let state = await store(StubAPI(lines: { _ in [firstLine] }, usage: { _ in .init(meters: [europe]) })).refresh()
         XCTAssertEqual(state.issue, .selectMeter)
         XCTAssertNil(state.snapshot.meter)
         XCTAssertEqual(store().choose(meterID: europe.id).snapshot.meter, europe)
+    }
+
+    func testCommunicationCountersRefreshIndependentlyOfInternetSelection() async throws {
+        vault.replace(with: UsageState(session: try PortalSession(token: "fixture"), lines: [firstLine], line: firstLine))
+        let initial = store(StubAPI(lines: { _ in [firstLine] }, usage: { _ in
+            UsageReport(meters: [france, europe], sms: texts)
+        }))
+        let pending = await initial.refresh(now: now)
+        XCTAssertEqual(pending.issue, .selectMeter)
+        XCTAssertEqual(pending.snapshot.sms, texts)
+        XCTAssertNil(pending.snapshot.meter)
+
+        let next = store(StubAPI(lines: { _ in [firstLine] }, usage: { _ in
+            UsageReport(meters: [france, europe], calls: voice)
+        }))
+        let updated = await next.refresh(automatic: true, now: now.addingTimeInterval(900))
+        XCTAssertEqual(updated.issue, .selectMeter)
+        XCTAssertNil(updated.snapshot.sms)
+        XCTAssertEqual(updated.snapshot.calls, voice)
+        let selected = next.choose(meterID: europe.id)
+        XCTAssertEqual(selected.snapshot.meter, europe)
+        XCTAssertEqual(selected.snapshot.calls, voice)
+        XCTAssertNil(selected.issue)
+    }
+
+    func testCommunicationOnlyReportClearsMissingValuesAndPreservesZonePreference() async throws {
+        try seed()
+        let sut = store(StubAPI(lines: { _ in [firstLine] }, usage: { _ in
+            UsageReport(meters: [], sms: texts, calls: voice)
+        }))
+        let state = await sut.refresh(now: now)
+        XCTAssertNil(state.issue)
+        XCTAssertNil(state.snapshot.meter)
+        XCTAssertEqual(state.snapshot.sms, texts)
+        XCTAssertEqual(state.snapshot.calls, voice)
+        let encoded = try JSONEncoder().encode(state)
+        let decoded = try JSONDecoder().decode(UsageState.self, from: encoded)
+        XCTAssertEqual(decoded.snapshot, state.snapshot)
+
+        let failed = store(StubAPI(lines: { _ in throw PortalError.offline }))
+        let stale = await failed.refresh(now: now.addingTimeInterval(60))
+        XCTAssertEqual(stale.issue, .offline)
+        XCTAssertEqual(stale.snapshot.updatedAt, now)
+        XCTAssertEqual(stale.snapshot.sms, texts)
+        XCTAssertEqual(stale.snapshot.calls, voice)
+
+        let next = store(StubAPI(lines: { _ in [firstLine] }, usage: { _ in
+            UsageReport(meters: [europe, france])
+        }))
+        let restored = await next.refresh(now: now.addingTimeInterval(120))
+        XCTAssertNil(restored.issue)
+        XCTAssertEqual(restored.snapshot.meter, france)
+        XCTAssertNil(restored.snapshot.sms)
+        XCTAssertNil(restored.snapshot.calls)
     }
 
     func testRefreshFailuresPreserveLastKnownReadingAndTimestamp() async throws {
         try seed()
         for error in [PortalError.offline, .unavailable, .invalidResponse, .expired] {
             let sut = store(StubAPI(lines: { _ in [firstLine] }, usage: { _ in
-                if error == .invalidResponse { return [] }
+                if error == .invalidResponse { return UsageReport(meters: []) }
                 throw error
             }))
             let state = await sut.refresh(now: now.addingTimeInterval(60))
@@ -197,7 +253,7 @@ final class UsageStoreTests: XCTestCase {
         try seed()
         let sut = store(StubAPI(lines: { _ in [otherLine, firstLine] }, usage: { line in
             XCTAssertEqual(line, firstLine)
-            return [europe, france]
+            return UsageReport(meters: [europe, france])
         }))
         let state = await sut.connect(try PortalSession(token: "new-session"))
         XCTAssertNil(state.issue)
@@ -209,7 +265,7 @@ final class UsageStoreTests: XCTestCase {
         try seed()
         let cache = await store().refresh(automatic: true, now: now.addingTimeInterval(899))
         XCTAssertEqual(cache.updatedAt, now)
-        let sut = store(StubAPI(lines: { _ in [firstLine] }, usage: { _ in [france] }))
+        let sut = store(StubAPI(lines: { _ in [firstLine] }, usage: { _ in .init(meters: [france]) }))
         let next = await sut.refresh(automatic: true, now: now.addingTimeInterval(900))
         XCTAssertEqual(next.updatedAt, now.addingTimeInterval(900))
         let forced = await sut.refresh(now: now.addingTimeInterval(910))
@@ -241,7 +297,7 @@ final class UsageStoreTests: XCTestCase {
         let local = store()
         let sut = store(StubAPI(lines: { _ in [firstLine] }, usage: { _ in
             XCTAssertEqual(local.disconnect().issue, .signedOut)
-            return [france]
+            return UsageReport(meters: [france])
         }))
         let result = await sut.refresh()
         XCTAssertEqual(result.issue, .signedOut)
@@ -320,7 +376,7 @@ final class UsageStoreTests: XCTestCase {
     func testParallelWidgetRefreshesMergeReadingsAndKeepIndependentCaches() async throws {
         let ids = try seedWidgets()
         let sut = store(StubAPI(lines: { _ in [firstLine, otherLine] }, usage: { line in
-            [line == firstLine ? france : europe]
+            line == firstLine ? UsageReport(meters: [france], sms: texts) : UsageReport(meters: [europe], calls: voice)
         }))
         let start = now
         async let first = sut.refresh(automatic: true, now: start, lineID: ids.first)
@@ -332,6 +388,10 @@ final class UsageStoreTests: XCTestCase {
         XCTAssertEqual(saved.line, firstLine)
         XCTAssertEqual(saved.viewing(ids.first).selectedMeter, france)
         XCTAssertEqual(saved.viewing(ids.second).selectedMeter, europe)
+        XCTAssertEqual(saved.viewing(ids.first).snapshot.sms, texts)
+        XCTAssertNil(saved.viewing(ids.first).snapshot.calls)
+        XCTAssertEqual(saved.viewing(ids.second).snapshot.calls, voice)
+        XCTAssertNil(saved.viewing(ids.second).snapshot.sms)
 
         let next = start.addingTimeInterval(900)
         let fresh = await sut.refresh(automatic: true, now: next, lineID: ids.first)
@@ -343,7 +403,7 @@ final class UsageStoreTests: XCTestCase {
 
     func testWidgetMeterPreferencesAndIdentifiersSurviveReorderedInternationalNumbers() async throws {
         let ids = try seedWidgets()
-        let sut = store(StubAPI(lines: { _ in [firstLine, otherLine] }, usage: { _ in [europe, france] }))
+        let sut = store(StubAPI(lines: { _ in [firstLine, otherLine] }, usage: { _ in .init(meters: [europe, france]) }))
         for id in [ids.first, ids.second] {
             let pinned = await sut.refresh(lineID: id)
             XCTAssertEqual(pinned.selectedMeter, france)
@@ -353,7 +413,7 @@ final class UsageStoreTests: XCTestCase {
         XCTAssertEqual(sut.load().selectedMeter, france)
         let renewed = store(StubAPI(lines: { _ in ["+33700011234", "+33600001234"] }, usage: { line in
             XCTAssertEqual(line, "+33700011234")
-            return [france, europe]
+            return UsageReport(meters: [france, europe])
         }))
         let restored = await renewed.connect(try PortalSession(token: "new-session"), lineID: ids.second)
         XCTAssertEqual(renewed.lineChoices().map(\.id), [ids.second, ids.first])
@@ -383,7 +443,7 @@ final class UsageStoreTests: XCTestCase {
         XCTAssertTrue(disconnected.lineChoices().isEmpty)
         let restored = store(StubAPI(lines: { _ in [otherLine, firstLine] }, usage: { line in
             XCTAssertEqual(line, otherLine)
-            return [europe]
+            return UsageReport(meters: [europe])
         }))
         let widget = await restored.refresh(lineID: ids.second)
         XCTAssertEqual(widget.line, otherLine)
@@ -392,11 +452,36 @@ final class UsageStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testOpeningACommunicationWidgetSelectsItsPreviewWithoutForcingAZone() async throws {
+        let ids = try seedWidgets()
+        let sut = store(StubAPI(lines: { _ in [firstLine, otherLine] }, usage: { _ in
+            UsageReport(meters: [france, europe], sms: texts, calls: voice)
+        }))
+        let pending = await sut.refresh()
+        XCTAssertEqual(pending.issue, .selectMeter)
+        let model = DashboardModel(store: sut)
+        for invalid in ["counter=bad", "counter=sms&counter=calls", "counter=sms&line=123"] {
+            model.open(try XCTUnwrap(URL(string: "maconso-yp://refresh?" + invalid)))
+            XCTAssertFalse(model.busy)
+            XCTAssertEqual(model.preview, .all)
+        }
+        let link = pending.viewing(ids.first).snapshot.actionURL(for: .calls)
+        XCTAssertFalse(link.absoluteString.contains(firstLine))
+        model.open(link)
+        for _ in 0..<100 where model.busy { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(model.preview, .calls)
+        XCTAssertNil(model.sheet)
+        XCTAssertNil(model.snapshot.issue)
+        XCTAssertEqual(model.snapshot.calls, voice)
+        XCTAssertEqual(sut.load().issue, .selectMeter)
+    }
+
+    @MainActor
     func testTapOpensPinnedLineWithoutMovingDefaultWidget() async throws {
         let ids = try seedWidgets()
         let sut = store(StubAPI(lines: { _ in [firstLine, otherLine] }, usage: { line in
             XCTAssertEqual(line, otherLine)
-            return [europe]
+            return UsageReport(meters: [europe])
         }))
         let model = DashboardModel(store: sut)
         model.open(sut.load().viewing(ids.second).snapshot.actionURL)
@@ -421,12 +506,14 @@ final class UsageStoreTests: XCTestCase {
         let ids = try seedWidgets()
         let missing = UsageMeter(id: "fr", title: "France", usedGB: 37.9, limitGB: nil)
         let sut = store(StubAPI(lines: { _ in [firstLine, otherLine] }, usage: { line in
-            [line == firstLine ? missing : france]
+            UsageReport(meters: [line == firstLine ? missing : france], sms: texts, calls: voice)
         }))
         let first = await sut.refresh(lineID: ids.first)
         let second = await sut.refresh(lineID: ids.second)
         XCTAssertEqual(first.widgetSnapshot(fallbackLimitGB: 100).meter?.limitGB, 100)
         XCTAssertEqual(first.widgetSnapshot(fallbackLimitGB: 80).meter?.limitGB, 80)
+        XCTAssertEqual(first.widgetSnapshot(fallbackLimitGB: 80).sms, texts)
+        XCTAssertEqual(first.widgetSnapshot(fallbackLimitGB: 80).calls, voice)
         XCTAssertEqual(second.widgetSnapshot(fallbackLimitGB: 100).meter, france)
         for invalid in [0.0, -1, .infinity, .nan] {
             XCTAssertNil(first.widgetSnapshot(fallbackLimitGB: invalid).meter?.limitGB)
@@ -457,6 +544,8 @@ final class UsageStoreTests: XCTestCase {
         let encoded = try JSONEncoder().encode(migrated.viewing(id))
         let decoded = try JSONDecoder().decode(UsageState.self, from: encoded)
         XCTAssertFalse(decoded.needsMigration)
+        XCTAssertNil(decoded.snapshot.sms)
+        XCTAssertNil(decoded.snapshot.calls)
         XCTAssertEqual(decoded.line, firstLine)
         XCTAssertEqual(decoded.viewing(id).line, otherLine)
         XCTAssertNil(decoded.viewing(id).selectedMeter)

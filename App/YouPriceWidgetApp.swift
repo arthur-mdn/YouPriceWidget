@@ -18,12 +18,14 @@ final class DashboardModel: ObservableObject {
     }
 
     @Published var sheet: Sheet?
+    @Published var preview: WidgetCounter = .all
     @Published private(set) var state = UsageState(issue: .signedOut)
     @Published private(set) var busy = false
     private var widgetTap = false
     private var pendingURL: URL?
     private let store: UsageStore
     let loginProfile: LoginProfile
+    var snapshot: WidgetSnapshot { state.snapshot.forCounter(preview) }
 
     init(store: UsageStore = .live, loginProfile: LoginProfile = .youPrice) {
         self.store = store
@@ -59,16 +61,25 @@ final class DashboardModel: ObservableObject {
               components.path.isEmpty, components.port == nil, components.user == nil,
               components.password == nil, components.fragment == nil else { return }
         var lineID: String?
-        if let items = components.queryItems {
-            guard items.count == 1, items.first?.name == "line", let value = items.first?.value,
-                  let id = UUID(uuidString: value) else { return }
-            lineID = id.uuidString
+        var counter: WidgetCounter?
+        for item in components.queryItems ?? [] {
+            guard let value = item.value else { return }
+            switch item.name {
+            case "line" where lineID == nil:
+                guard let id = UUID(uuidString: value) else { return }
+                lineID = id.uuidString
+            case "counter" where counter == nil:
+                guard let choice = WidgetCounter(rawValue: value) else { return }
+                counter = choice
+            default: return
+            }
         }
         // A foreground refresh may already be running when iOS delivers a widget deep link.
         if busy { pendingURL = url; return }
         widgetTap = true
+        preview = counter ?? .internet
         state = store.load().viewing(lineID)
-        if state.issue?.needsLogin == true || state.issue == .selectLine || state.issue == .selectMeter {
+        if state.issue?.needsLogin == true || state.issue == .selectLine || snapshot.issue == .selectMeter {
             followUp()
         } else {
             run { await self.store.refresh(lineID: lineID) }
@@ -79,7 +90,7 @@ final class DashboardModel: ObservableObject {
         guard !busy else { return }
         if state.issue?.needsLogin == true { sheet = .login }
         else if state.issue == .selectLine { sheet = .lines }
-        else if state.issue == .selectMeter { sheet = .meters }
+        else if snapshot.issue == .selectMeter { sheet = .meters }
         else if state.issue == .lineUnavailable { showDefaultLine() }
         else { run { await self.store.refresh(lineID: self.state.displayedID) } }
     }
@@ -132,7 +143,7 @@ final class DashboardModel: ObservableObject {
         widgetTap = false
         if state.issue?.needsLogin == true { sheet = .login }
         else if state.issue == .selectLine { sheet = .lines }
-        else if state.issue == .selectMeter { sheet = .meters }
+        else if snapshot.issue == .selectMeter { sheet = .meters }
     }
 
     private func publish(_ result: UsageState) {

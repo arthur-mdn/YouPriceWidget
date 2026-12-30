@@ -27,7 +27,7 @@ struct PortalSession: Codable, Sendable {
 
 protocol UsageAPI: Sendable {
     func activeLines(session: PortalSession) async throws -> [String]
-    func meters(line: String, session: PortalSession) async throws -> [UsageMeter]
+    func report(line: String, session: PortalSession) async throws -> UsageReport
 }
 
 struct PortalClient: UsageAPI {
@@ -69,9 +69,9 @@ struct PortalClient: UsageAPI {
         try await PortalParser.lines(from: fetch(.lines, session: session))
     }
 
-    func meters(line: String, session: PortalSession) async throws -> [UsageMeter] {
-        let meters = try await PortalParser.meters(from: fetch(.usage(line), session: session))
-        return await Self.withPlanLimit(meters, line: line) { resource in
+    func report(line: String, session: PortalSession) async throws -> UsageReport {
+        let report = try await PortalParser.report(from: fetch(.usage(line), session: session))
+        return await Self.withPlanLimits(report, line: line) { resource in
             try await fetch(resource, session: session)
         }
     }
@@ -142,28 +142,33 @@ struct PortalClient: UsageAPI {
 
 extension PortalClient {
     // Keep the summary when a plan is ambiguous or either optional request fails.
-    // Only the limit is retained. The rest of the order and product data stays transient.
-    static func withPlanLimit(_ meters: [UsageMeter], line: String,
-                              load: (Resource) async throws -> Data) async -> [UsageMeter] {
+    // One lookup for all missing allowances. The order and product data stays transient.
+    static func withPlanLimits(_ report: UsageReport, line: String,
+                               load: (Resource) async throws -> Data) async -> UsageReport {
+        let meters = report.meters
         let candidates = meters.indices.filter { isDomesticInternet(meters[$0].title) }
-        guard candidates.count == 1, let index = candidates.first, meters[index].limitGB == nil else {
-            return meters
-        }
+        let domestic = candidates.count == 1 ? candidates.first : nil
+        let needsVolume = domestic.map { meters[$0].limitGB == nil } ?? false
+        let needsCommunications = report.sms?.quota == .unknown || report.calls?.quota == .unknown
+        guard needsVolume || needsCommunications else { return report }
         do {
             let decoder = JSONDecoder()
             let orders = try await decoder.decode(Orders.self, from: load(.orders))
             let active = orders.result.flatMap(\.items).filter { $0.etatLigne == "Active" && $0.phoneNumber == line }
-            guard active.count == 1, let id = active.first?.productId?.value else { return meters }
+            guard active.count == 1, let id = active.first?.productId?.value else { return report }
             let plan = try await decoder.decode(Plan.self, from: load(.product(id)))
-            // The portal displays fractional GB in MB and uses multiple tariffs for adjustable plans.
-            guard plan.id == nil || plan.id?.value == id, plan.isAjustable != true, plan.tarifs.count == 1,
-                  let limit = plan.tarifs.first?.volumeMax, limit.isFinite, limit > 0 else { return meters }
-            let meter = meters[index]
-            var result = meters
-            result[index] = UsageMeter(id: meter.id, title: meter.title, usedGB: meter.usedGB, limitGB: limit)
+            guard plan.id == nil || plan.id?.value == id else { return report }
+            var result = report
+            if needsVolume, let index = domestic, let limit = plan.fixedLimitGB {
+                let meter = meters[index]
+                result.meters[index] = UsageMeter(id: meter.id, title: meter.title, usedGB: meter.usedGB, limitGB: limit)
+            }
+            if needsCommunications, let text = plan.inFrance {
+                PortalParser.applyDomesticAllowances(text, to: &result)
+            }
             return result
         } catch {
-            return meters
+            return report
         }
     }
 
@@ -202,8 +207,26 @@ extension PortalClient {
 
     private struct Plan: Decodable {
         let id: ProductID?
-        let isAjustable: Bool?
-        let tarifs: [Tariff]
+        let inFrance: String?
+        let fixedLimitGB: Double?
+
+        enum CodingKeys: CodingKey { case id, inFrance, isAjustable, tarifs }
+
+        init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            id = try values.decodeIfPresent(ProductID.self, forKey: .id)
+            inFrance = try? values.decode(String.self, forKey: .inFrance)
+            // Adjustable data tiers do not affect the domestic calls and SMS benefits.
+            let fixed = !values.contains(.isAjustable) || (try? values.decode(Bool.self, forKey: .isAjustable)) == false
+            if fixed,
+               let tiers = try? values.decode([Tariff].self, forKey: .tarifs), tiers.count == 1,
+               let limit = tiers.first?.volumeMax, limit.isFinite, limit > 0 {
+                fixedLimitGB = limit
+            } else {
+                fixedLimitGB = nil
+            }
+        }
+
         struct Tariff: Decodable {
             let volumeMax: Double
             enum CodingKeys: CodingKey { case volumeMax }

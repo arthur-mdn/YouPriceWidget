@@ -67,7 +67,7 @@ struct Dashboard: View {
                 }
                 .font(.system(.largeTitle, design: .rounded, weight: .bold))
                 .accessibilityElement(children: .combine)
-                Text("Suivez vos données mobiles YouPrice directement sur l’écran d’accueil.")
+                Text("Suivez votre consommation Internet, vos SMS et vos appels sur l’écran d’accueil.")
                     .foregroundStyle(Palette.caption(scheme))
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -87,12 +87,21 @@ struct Dashboard: View {
 
     private var connected: some View {
         Group {
-            if state.selectedMeter != nil {
-                TimelineView(.periodic(from: .now, by: 60)) { context in
-                    ConsoCard(snapshot: state.snapshot, date: context.date, compact: false)
-                        .frame(height: 164)
-                        .background(ConsoCard.background)
-                        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+            let snapshot = model.snapshot
+            if snapshot.hasReadings {
+                VStack(spacing: 12) {
+                    Picker("Aperçu du compteur", selection: $model.preview) {
+                        ForEach([WidgetCounter.all, .internet, .sms, .calls], id: \.self) { counter in
+                            Text(counter.title).tag(counter)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    TimelineView(.periodic(from: .now, by: 60)) { context in
+                        ConsoCard(snapshot: snapshot, date: context.date, compact: false, counter: model.preview)
+                            .frame(height: 164)
+                            .background(ConsoCard.background)
+                            .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+                    }
                 }
             }
             if state.issue == .selectLine {
@@ -102,7 +111,7 @@ struct Dashboard: View {
                         .foregroundStyle(Palette.caption(scheme))
                 }
                 .fixedSize(horizontal: false, vertical: true)
-            } else if let issue = state.issue {
+            } else if let issue = snapshot.issue {
                 VStack(alignment: .leading, spacing: 6) {
                     Label(issue.shortTitle, systemImage: issue.needsLogin ? "lock" : "info.circle")
                         .font(.headline)
@@ -123,7 +132,7 @@ struct Dashboard: View {
                     }
                     if !state.meters.isEmpty {
                         Divider().overlay(Palette.caption(scheme).opacity(0.22))
-                        selectionRow("Compteur", value: state.selectedMeter?.selectorTitle ?? "Choisir",
+                        selectionRow("Zone Internet", value: state.selectedMeter?.selectorTitle ?? "Choisir",
                                      icon: "chart.bar", sheet: .meters)
                     }
                 }
@@ -131,7 +140,7 @@ struct Dashboard: View {
                 .background(Palette.surface(scheme), in: RoundedRectangle(cornerRadius: 20))
                 .disabled(model.busy)
             }
-            if let meter = state.selectedMeter, meter.limitGB == nil {
+            if model.preview.includesInternet, let meter = state.selectedMeter, meter.limitGB == nil {
                 Label("Plafond non précisé par YouPrice. Pour afficher la jauge, maintenez le doigt sur le widget, choisissez « Modifier le widget » et renseignez « Forfait (Go) ».", systemImage: "gauge.with.dots.needle.50percent")
                     .font(.footnote).foregroundStyle(Palette.caption(scheme))
                     .fixedSize(horizontal: false, vertical: true)
@@ -147,7 +156,7 @@ struct Dashboard: View {
             if state.issue == .lineUnavailable {
                 primaryButton("Revenir à la ligne par défaut", icon: "arrow.uturn.left")
             } else if state.issue != .selectLine {
-                primaryButton(state.issue?.actionLabel ?? "Actualiser", icon: state.issue?.needsLogin == true ? "lock.open" : "arrow.clockwise")
+                primaryButton(snapshot.issue?.actionLabel ?? "Actualiser", icon: snapshot.issue?.needsLogin == true ? "lock.open" : "arrow.clockwise")
             }
         }
     }
@@ -229,7 +238,7 @@ struct Dashboard: View {
             }
             .scrollContentBackground(.hidden)
             .background(Palette.canvas(scheme))
-            .navigationTitle(lines ? "Quelle ligne ?" : "Quel compteur ?")
+            .navigationTitle(lines ? "Quelle ligne ?" : "Quel compteur Internet ?")
             .toolbar { Button("Fermer") { model.sheet = nil } }
         }
         .presentationDetents([.medium, .large])
