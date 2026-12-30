@@ -348,6 +348,33 @@ final class UsageStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testAppLoginDefaultsToInternetUsageAndWidgetLoginKeepsItsCounter() async throws {
+        let sut = store(StubAPI(lines: { _ in [firstLine] }, usage: { _ in
+            UsageReport(meters: [france], sms: texts, calls: voice)
+        }))
+        let model = DashboardModel(store: sut)
+        XCTAssertEqual(model.preview, .internet)
+        model.preview = .all
+        model.action()
+        XCTAssertEqual(model.sheet, .login)
+        model.connected(try PortalSession(token: "fixture"))
+        for _ in 0..<100 where model.busy { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(model.preview, .internet)
+        XCTAssertEqual(model.snapshot.meter, france)
+        XCTAssertEqual(ConsoCard(snapshot: model.snapshot, date: now, compact: false).gaugeMode, .used)
+
+        var expired = sut.load()
+        expired.expire()
+        vault.replace(with: expired)
+        model.open(expired.snapshot.actionURL(for: .sms))
+        XCTAssertEqual(model.sheet, .login)
+        model.connected(try PortalSession(token: "renewed"))
+        for _ in 0..<100 where model.busy { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(model.preview, .sms)
+        XCTAssertEqual(model.snapshot.sms, texts)
+    }
+
+    @MainActor
     func testWidgetOpensLoginEvenWhenItStillShowsAnOldReading() throws {
         try seed()
         var expired = try XCTUnwrap(vault.read())
@@ -494,7 +521,7 @@ final class UsageStoreTests: XCTestCase {
         for invalid in ["counter=bad", "counter=sms&counter=calls", "counter=sms&line=123"] {
             model.open(try XCTUnwrap(URL(string: "maconso-yp://refresh?" + invalid)))
             XCTAssertFalse(model.busy)
-            XCTAssertEqual(model.preview, .all)
+            XCTAssertEqual(model.preview, .internet)
         }
         let link = pending.viewing(ids.first).snapshot.actionURL(for: .calls)
         XCTAssertFalse(link.absoluteString.contains(firstLine))

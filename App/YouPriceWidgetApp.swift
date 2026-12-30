@@ -18,7 +18,7 @@ final class DashboardModel: ObservableObject {
     }
 
     @Published var sheet: Sheet?
-    @Published var preview: WidgetCounter = .all
+    @Published var preview: WidgetCounter = .internet
     @Published private(set) var widgetZone: UsageZone = .app
     @Published private(set) var state = UsageState(issue: .signedOut)
     @Published private(set) var busy = false
@@ -96,8 +96,11 @@ final class DashboardModel: ObservableObject {
 
     func action() {
         guard !busy else { return }
-        if state.issue?.needsLogin == true { sheet = .login }
-        else if state.issue == .selectLine { sheet = .lines }
+        if state.issue?.needsLogin == true {
+            // Une connexion lancée depuis un widget conserve son compteur via followUp().
+            preview = .internet
+            sheet = .login
+        } else if state.issue == .selectLine { sheet = .lines }
         else if snapshot.issue == .selectMeter { sheet = .meters }
         else if state.issue == .lineUnavailable { showDefaultLine() }
         else { run { await self.store.refresh(lineID: self.state.displayedID) } }
