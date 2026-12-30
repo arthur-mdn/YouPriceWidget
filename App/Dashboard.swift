@@ -257,6 +257,24 @@ struct DashboardContent: View {
         }
     }
 
+    private func dateRow(_ title: String, _ value: String) -> some View {
+        let label = Text(title).fontWeight(.semibold)
+        let detail = Text(value).foregroundStyle(Palette.caption(scheme))
+        return ViewThatFits(in: .horizontal) {
+            HStack {
+                label
+                Spacer(minLength: 8)
+                detail
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                label
+                detail
+            }
+        }
+        .font(.subheadline)
+        .accessibilityElement(children: .combine)
+    }
+
     @ViewBuilder
     private func details(_ snapshot: WidgetSnapshot, wide: Bool) -> some View {
         if state.issue == .selectLine {
@@ -305,10 +323,17 @@ struct DashboardContent: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         if let date = state.updatedAt {
-            VStack(alignment: .leading, spacing: 5) {
-                Text(state.isDemo ? "Dernier relevé fictif" : "Dernier relevé").font(.subheadline.bold())
-                Text(date.formatted(.dateTime.locale(Locale(identifier: "fr_FR")).day().month(.wide).year().hour().minute()))
-                    .foregroundStyle(Palette.caption(scheme)).font(.subheadline)
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+                let french = Locale(identifier: "fr_FR")
+                VStack(alignment: .leading, spacing: 5) {
+                    if let reset = WidgetSnapshot.nextQuotaReset(after: context.date) {
+                        let calendar = WidgetSnapshot.billingCalendar
+                        let month = reset.formatted(Date.FormatStyle(locale: french, calendar: calendar, timeZone: calendar.timeZone).month(.wide))
+                        dateRow("Remise à zéro prévue", "1er \(month)")
+                    }
+                    dateRow(state.isDemo ? "Dernier relevé fictif" : "Dernier relevé",
+                            date.formatted(.dateTime.locale(french).day().month(.abbreviated).year().hour().minute()))
+                }
             }
         }
         if !wide && size.height >= 640 { Spacer(minLength: 8) }

@@ -90,12 +90,20 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
                     calls: .init(used: 480, quota: .unlimited), roaming: .init(limitGB: 18))
     }
 
-    var staleAt: Date? {
-        guard let updatedAt else { return nil }
+    static var billingCalendar: Calendar {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "Europe/Paris") ?? .current
+        return calendar
+    }
+
+    static func nextQuotaReset(after date: Date) -> Date? {
+        billingCalendar.dateInterval(of: .month, for: date)?.end
+    }
+
+    var staleAt: Date? {
+        guard let updatedAt else { return nil }
         let ageLimit = updatedAt.addingTimeInterval(6 * 3600)
-        return min(ageLimit, calendar.dateInterval(of: .month, for: updatedAt)?.end ?? ageLimit)
+        return min(ageLimit, Self.nextQuotaReset(after: updatedAt) ?? ageLimit)
     }
 
     func isStale(at date: Date) -> Bool {

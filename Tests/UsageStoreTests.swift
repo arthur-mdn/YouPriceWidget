@@ -582,6 +582,19 @@ final class UsageStoreTests: XCTestCase {
         XCTAssertEqual(state.label(for: "0700001234"), "Ligne 2")
     }
 
+    func testQuotaResetUsesParisCalendarAcrossYearAndDaylightSavingChanges() throws {
+        let iso = ISO8601DateFormatter()
+        for (now, next) in [
+            ("2026-12-31T22:59:59Z", "2026-12-31T23:00:00Z"),
+            ("2026-12-31T23:00:00Z", "2027-01-31T23:00:00Z"),
+            ("2026-03-01T00:00:00Z", "2026-03-31T22:00:00Z"),
+            ("2026-10-01T00:00:00Z", "2026-10-31T23:00:00Z")
+        ] {
+            let date = try XCTUnwrap(iso.date(from: now))
+            XCTAssertEqual(WidgetSnapshot.nextQuotaReset(after: date), iso.date(from: next))
+        }
+    }
+
     func testReadingExpiresAtSixHoursOrStartOfMonthInParis() throws {
         try seed()
         var snapshot = store().load().snapshot
