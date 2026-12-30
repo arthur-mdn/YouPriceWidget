@@ -97,7 +97,8 @@ final class IntegrationTests: XCTestCase {
                 requests.append(id)
                 return Data(#"""
                 {"id":32,"isAjustable":true,"tarifs":[{"volumeMax":70},{"volumeMax":90}],
-                 "inFrance":"Appels et SMS/MMS illimités vers la France métropolitaine., Jusqu’à 90 Go/mois."}
+                 "inFrance":"Appels et SMS/MMS illimités vers la France métropolitaine., Jusqu’à 90 Go/mois.",
+                 "inEurope":"Jusqu’à 13 Go/mois, 200 SMS, 2 h d'appels"}
                 """#.utf8)
             default: throw PortalError.invalidResponse
             }
@@ -106,7 +107,8 @@ final class IntegrationTests: XCTestCase {
         XCTAssertEqual(result.meters.first?.limitGB, 70)
         XCTAssertEqual(result.calls, .init(used: 967, quota: .unlimited))
         XCTAssertEqual(result.sms, .init(used: 48, quota: .unlimited))
-        let complete = await PortalClient.withPlanLimits(result, line: "0600000001") { _ in
+        XCTAssertEqual(result.roaming, .init(limitGB: 13, smsQuota: .limited(200), callsQuota: .limited(7200)))
+        let complete = await PortalClient.withPlanLimits(result, line: "0600000001", includeRoaming: true) { _ in
             XCTFail("No lookup for known allowances")
             throw PortalError.unavailable
         }
@@ -123,6 +125,59 @@ final class IntegrationTests: XCTestCase {
                 }
                 if plan.isEmpty { throw PortalError.offline }
                 return Data(plan.utf8)
+            }
+            XCTAssertEqual(result.sms, report.sms)
+            XCTAssertNil(result.calls)
+            if plan.contains("inEurope") {
+                XCTAssertEqual(result.roaming, .init(smsQuota: .unlimited, callsQuota: .unlimited))
+            } else {
+                XCTAssertEqual(result, report)
+            }
+        }
+    }
+
+    func testMissingRoamingOnlyUsesOnePlanLookupAcrossFrenchMobileFormats() async {
+        let meter = UsageMeter(id: "national", title: "Internet en France", usedGB: 1, limitGB: 75)
+        let report = UsageReport(meters: [meter], sms: .init(used: 9, quota: .limited(50)),
+                                 calls: .init(used: 90, quota: .limited(3600)))
+        let formats = ["0700000002", "+33700000002", "0033700000002", "33700000002", "07 00 00 00 02"]
+        for (line, orderNumber) in zip(formats, formats.dropFirst() + [formats[0]]) {
+            var requests: [String] = []
+            let result = await PortalClient.withPlanLimits(report, line: line, includeRoaming: true) { resource in
+                switch resource {
+                case .orders:
+                    requests.append("orders")
+                    return Data(#"""
+                    {"result":[{"items":[
+                      {"phoneNumber":"+44700000002","etatLigne":"Active","productId":31},
+                      {"phoneNumber":"0700000003","etatLigne":"Active","productId":32},
+                      {"phoneNumber":"\#(orderNumber)","etatLigne":"Active","productId":33}
+                    ]}]}
+                    """#.utf8)
+                case .product(let id):
+                    requests.append(id)
+                    return Data(#"""
+                    {"id":33,"inFrance":"Appels et SMS/MMS illimités",
+                     "inEurope":"Jusqu’à 18 Go/mois (Go consommés sur votre enveloppe globale)., Appels et SMS/MMS illimités vers la France métropolitaine et zones définies dans le tableau des communications internationales**."}
+                    """#.utf8)
+                default: throw PortalError.invalidResponse
+                }
+            }
+            XCTAssertEqual(requests, ["orders", "33"])
+            XCTAssertEqual(result.roaming, .init(limitGB: 18, smsQuota: .unlimited, callsQuota: .unlimited))
+            XCTAssertEqual(result.meters, report.meters)
+            XCTAssertEqual(result.sms, report.sms)
+            XCTAssertEqual(result.calls, report.calls)
+        }
+    }
+
+    func testNoRoamingLookupForEmptyReportOrMalformedNumbers() async {
+        let nonempty = UsageReport(meters: [], calls: .init(used: 15, quota: .unlimited))
+        for line in ["", "600000001", "+44600000001", "+330600000001", "0600000001", "x0600000001"] {
+            let report = line == "0600000001" ? UsageReport(meters: []) : nonempty
+            let result = await PortalClient.withPlanLimits(report, line: line, includeRoaming: true) { _ in
+                XCTFail("Unnecessary lookup")
+                throw PortalError.unavailable
             }
             XCTAssertEqual(result, report)
         }
@@ -219,8 +274,10 @@ final class IntegrationTests: XCTestCase {
     func testPlanLookupFailuresAndAmbiguitiesPreserveTheReading() async {
         let meters = [UsageMeter(id: "national", title: "Données mobiles en France", usedGB: 42, limitGB: nil)]
         let item = #"{"phoneNumber":"0600000001","etatLigne":"Active","productId":"pack-A"}"#
-        for rows in ["", item + "," + item, item.replacing("Active", with: "Pending"),
-                     item.replacing("0600000001", with: "+33600000001")] {
+        let alias = item.replacing("0600000001", with: "+33600000001")
+        for rows in ["", item + "," + item, item + "," + alias, item.replacing("Active", with: "Pending"),
+                     item.replacing("0600000001", with: "+44600000001"),
+                     item.replacing("0600000001", with: "600000001")] {
             let result = await PortalClient.withPlanLimits(.init(meters: meters), line: "0600000001") { resource in
                 guard case .orders = resource else {
                     XCTFail("No unique matching active product")

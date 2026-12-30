@@ -14,12 +14,57 @@ enum WidgetCounter: String, CaseIterable, Sendable {
         }
     }
 
+    var roamingTitle: String {
+        self == .all ? "UE et DOM" : title + " · UE et DOM"
+    }
+
     var icon: String {
         switch self {
         case .internet: "antenna.radiowaves.left.and.right"
         case .sms: "message.fill"
         case .calls: "phone.fill"
         case .all: "list.bullet"
+        }
+    }
+}
+
+// Une offre peut annoncer l’enveloppe UE et DOM avant de publier une consommation.
+// Garder le plafond séparé du relevé évite de calculer un faux solde ou une jauge à zéro.
+enum RoamingAllowance: Equatable {
+    case limited(String)
+    case unlimited
+
+    init?(_ counter: WidgetCounter, in roaming: RoamingUsage?) {
+        guard let roaming else { return nil }
+        switch counter {
+        case .internet:
+            guard let limit = roaming.limitGB, limit.isFinite, limit > 0 else { return nil }
+            self = .limited(DisplayVolume(limit).text)
+        case .sms, .calls:
+            switch counter == .sms ? roaming.smsQuota : roaming.callsQuota {
+            case .unlimited:
+                self = .unlimited
+            case .limited(let limit) where limit > 0:
+                self = .limited(CounterReading.amount(Double(limit), for: counter).text)
+            default:
+                return nil
+            }
+        case .all:
+            return nil
+        }
+    }
+
+    func text(compact: Bool) -> String {
+        switch self {
+        case .limited(let value): value
+        case .unlimited: compact ? "∞" : "Illimité"
+        }
+    }
+
+    func label(for counter: WidgetCounter) -> String {
+        switch self {
+        case .limited(let value): counter == .sms ? "\(value) SMS inclus" : "Forfait \(value)"
+        case .unlimited: "Forfait illimité"
         }
     }
 }
@@ -87,13 +132,13 @@ struct CounterReading {
         switch counter {
         case .internet:
             guard let meter = snapshot.meter else { return nil }
-            title = meter.shortTitle
+            title = snapshot.roaming != nil ? counter.roamingTitle : meter.shortTitle
             used = meter.usedGB
             limit = meter.limitGB
             unlimited = false
         case .sms, .calls:
             guard let meter = counter == .sms ? snapshot.sms : snapshot.calls else { return nil }
-            title = counter == .sms ? "SMS" : "Temps d’appel"
+            title = snapshot.roaming != nil ? counter.roamingTitle : (counter == .sms ? "SMS" : "Temps d’appel")
             used = Double(meter.used)
             if case .limited(let maximum) = meter.quota { limit = Double(maximum) }
             else { limit = nil }
@@ -110,6 +155,10 @@ struct CounterReading {
     }
 
     func amount(_ value: Double) -> Amount {
+        Self.amount(value, for: counter, limit: limit)
+    }
+
+    fileprivate static func amount(_ value: Double, for counter: WidgetCounter, limit: Double? = nil) -> Amount {
         guard value.isFinite, value >= 0 else { return Amount(number: "—") }
         switch counter {
         case .internet:

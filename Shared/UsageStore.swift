@@ -6,12 +6,12 @@ struct UsageStore: Sendable {
 
     static let live = UsageStore(vault: KeychainVault.shared, api: PortalClient())
 
-    static func cached(lineID: String?, fallbackLimitGB: Double?) -> WidgetSnapshot {
-        live.load().viewing(lineID).widgetSnapshot(fallbackLimitGB: fallbackLimitGB)
+    static func cached(lineID: String?, fallbackLimitGB: Double?, zone: UsageZone = .app) -> WidgetSnapshot {
+        live.load().viewing(lineID).widgetSnapshot(fallbackLimitGB: fallbackLimitGB, zone: zone)
     }
 
-    static func refreshWidget(lineID: String?, fallbackLimitGB: Double?) async -> WidgetSnapshot {
-        await live.refresh(automatic: true, lineID: lineID).widgetSnapshot(fallbackLimitGB: fallbackLimitGB)
+    static func refreshWidget(lineID: String?, fallbackLimitGB: Double?, zone: UsageZone = .app) async -> WidgetSnapshot {
+        await live.refresh(automatic: true, lineID: lineID).widgetSnapshot(fallbackLimitGB: fallbackLimitGB, zone: zone)
     }
 
     func lineChoices() -> [LineChoice] {
@@ -68,11 +68,23 @@ struct UsageStore: Sendable {
         guard let session = state.session, let line = state.line else { return state }
         let key = UsageState.key(line)
         return change(session) { current in
-            guard var record = current.records[key], record.meters.contains(where: { $0.id == meterID })
+            guard var record = current.records[key], let meter = record.meters.first(where: { $0.id == meterID })
             else { return }
             record.meterID = meterID
+            // The Internet row can disappear between two reports, e.g. at the start of the month.
+            record.preferredZone = meter.isRoaming ? .europeDOM : (meter.isDomestic ? .france : nil)
             if record.issue == .selectMeter { record.issue = nil }
             current.records[key] = record
+        }.viewing(lineID)
+    }
+
+    // A region can be selected before the first billable usage appears in the report.
+    func choose(zone: UsageZone, lineID: String? = nil) -> UsageState {
+        let state = load().viewing(lineID)
+        guard let session = state.session, let line = state.line else { return state }
+        let key = UsageState.key(line)
+        return change(session) { current in
+            current.records[key]?.preferredZone = zone == .app ? nil : zone
         }.viewing(lineID)
     }
 

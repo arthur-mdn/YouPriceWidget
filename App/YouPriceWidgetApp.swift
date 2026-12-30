@@ -19,13 +19,16 @@ final class DashboardModel: ObservableObject {
 
     @Published var sheet: Sheet?
     @Published var preview: WidgetCounter = .all
+    @Published private(set) var widgetZone: UsageZone = .app
     @Published private(set) var state = UsageState(issue: .signedOut)
     @Published private(set) var busy = false
     private var widgetTap = false
     private var pendingURL: URL?
     private let store: UsageStore
     let loginProfile: LoginProfile
-    var snapshot: WidgetSnapshot { state.snapshot.forCounter(preview) }
+    var snapshot: WidgetSnapshot {
+        state.widgetSnapshot(fallbackLimitGB: nil, zone: widgetZone).forCounter(preview)
+    }
 
     init(store: UsageStore = .live, loginProfile: LoginProfile = .youPrice) {
         self.store = store
@@ -62,6 +65,7 @@ final class DashboardModel: ObservableObject {
               components.password == nil, components.fragment == nil else { return }
         var lineID: String?
         var counter: WidgetCounter?
+        var zone: UsageZone?
         for item in components.queryItems ?? [] {
             guard let value = item.value else { return }
             switch item.name {
@@ -71,6 +75,9 @@ final class DashboardModel: ObservableObject {
             case "counter" where counter == nil:
                 guard let choice = WidgetCounter(rawValue: value) else { return }
                 counter = choice
+            case "zone" where zone == nil:
+                guard let choice = UsageZone(rawValue: value) else { return }
+                zone = choice
             default: return
             }
         }
@@ -78,6 +85,7 @@ final class DashboardModel: ObservableObject {
         if busy { pendingURL = url; return }
         widgetTap = true
         preview = counter ?? .internet
+        widgetZone = zone ?? .app
         state = store.load().viewing(lineID)
         if state.issue?.needsLogin == true || state.issue == .selectLine || snapshot.issue == .selectMeter {
             followUp()
@@ -96,6 +104,7 @@ final class DashboardModel: ObservableObject {
     }
 
     func showDefaultLine() {
+        widgetZone = .app
         state = store.load()
         activated()
     }
@@ -107,17 +116,26 @@ final class DashboardModel: ObservableObject {
 
     func choose(line: String) {
         sheet = nil
+        widgetZone = .app
         run { await self.store.choose(line: line) }
     }
 
     func choose(meter: UsageMeter) {
         sheet = nil
+        widgetZone = .app
         publish(store.choose(meterID: meter.id, lineID: state.record?.id).viewing(state.displayedID))
+    }
+
+    func choose(zone: UsageZone) {
+        sheet = nil
+        widgetZone = .app
+        publish(store.choose(zone: zone, lineID: state.record?.id).viewing(state.displayedID))
     }
 
     func signOut() {
         guard !busy, state.issue != .locked else { return }
         widgetTap = false
+        widgetZone = .app
         run {
             let result = self.store.disconnect()
             await self.loginProfile.clear()
@@ -147,7 +165,8 @@ final class DashboardModel: ObservableObject {
     }
 
     private func publish(_ result: UsageState) {
-        if result.snapshot != state.snapshot || result.lines != state.lines || result.issue == .signedOut {
+        if result.snapshot != state.snapshot || result.record?.roaming != state.record?.roaming ||
+            result.meters != state.meters || result.lines != state.lines || result.issue == .signedOut {
             WidgetCenter.shared.reloadTimelines(ofKind: "ConsoWidget")
         }
         state = result

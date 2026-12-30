@@ -4,8 +4,20 @@ struct UsageReport: Equatable, Sendable {
     var meters: [UsageMeter]
     var sms: CommunicationMeter?
     var calls: CommunicationMeter?
+    var roaming: RoamingUsage?
 
-    var isEmpty: Bool { meters.isEmpty && sms == nil && calls == nil }
+    var isEmpty: Bool {
+        meters.isEmpty && sms == nil && calls == nil && roaming?.sms == nil && roaming?.calls == nil
+    }
+}
+
+// A plan may include roaming benefits even when the portal has published no usage.
+struct RoamingUsage: Codable, Equatable, Sendable {
+    var limitGB: Double?
+    var sms: CommunicationMeter?
+    var calls: CommunicationMeter?
+    var smsQuota: CommunicationMeter.Quota?
+    var callsQuota: CommunicationMeter.Quota?
 }
 
 // Counts for SMS, whole seconds for calls. Missing limits do not imply unlimited use.
@@ -16,6 +28,11 @@ struct CommunicationMeter: Codable, Equatable, Sendable {
     enum Quota: Codable, Equatable, Sendable {
         case limited(Int), unlimited, unknown
     }
+
+    fileprivate func completing(with limit: Quota?) -> Self {
+        guard quota == .unknown, let limit else { return self }
+        return Self(used: used, quota: limit)
+    }
 }
 
 struct UsageMeter: Codable, Equatable, Sendable, Identifiable {
@@ -23,6 +40,16 @@ struct UsageMeter: Codable, Equatable, Sendable, Identifiable {
     let title: String
     let usedGB: Double
     let limitGB: Double?
+
+    var isRoaming: Bool { coverage.isRoaming }
+    var isDomestic: Bool { coverage == .france || coverage == .unknown }
+    var isCombinedRoaming: Bool { coverage == .europeDOM }
+
+    private var coverage: Coverage {
+        let label = PortalParser.normalized(title)
+        guard !label.contains(#/\b(?:hors|bonus|recharge|option|pass|supplementaire)\b/#) else { return .mixed }
+        return Coverage(label)
+    }
 
     var shortTitle: String {
         areaTitle.map { "Internet " + $0 } ?? title
@@ -35,10 +62,8 @@ struct UsageMeter: Codable, Equatable, Sendable, Identifiable {
 
     // Keep the portal label and identifier unchanged, including in existing snapshots.
     private var areaTitle: String? {
-        let label = PortalParser.normalized(title)
-        guard !label.contains(#/\b(?:hors|bonus|recharge|option|pass|supplementaire)\b/#) else { return nil }
         let compact: String
-        switch Coverage(label) {
+        switch coverage {
         case .france: compact = "en France"
         case .europe: compact = "en Europe"
         case .europeDOM: compact = "Europe et DOM"
@@ -53,11 +78,33 @@ struct UsageMeter: Codable, Equatable, Sendable, Identifiable {
 private enum Coverage {
     case france, europe, dom, europeDOM, unknown, mixed
 
+    var isRoaming: Bool { self == .europe || self == .dom || self == .europeDOM }
+
+    static func origin(in headings: [String]) -> Coverage? {
+        // France can be a destination for calls made from the UE or DOM.
+        // A destination alone does not establish where a communication was made.
+        let origins = headings.map {
+            $0.replacing(#/\b(?:vers|a destination de) (?:la )?france(?: metropolitaine)?$/#, with: "")
+        }
+        let text = origins.joined(separator: " · ")
+        let area = Coverage(text)
+        if area == .mixed { return nil }
+        if area == .unknown {
+            if text.contains(#/\b(?:nationales?|nationals?|nationaux)\b/#) { return .france }
+            if headings != origins { return nil }
+        }
+        return area
+    }
+
     init(_ normalized: String) {
-        let france = normalized.contains(#/\b(?:france|metropole|metropolitaine)\b/#)
-        let europe = normalized.contains(#/\b(?:europe|ue|eu|union europeenne)\b/#)
-        let dom = normalized.contains(#/\bdom\b/#)
-        if (france && (europe || dom)) || normalized.contains(#/\b(?:international|etranger|monde|tom|roaming)\b/#) {
+        // Unicode word boundaries keep French elisions such as “l’UE” together.
+        let words = Set(normalized.split { !$0.isLetter })
+        let france = !words.isDisjoint(with: ["france", "metropole", "metropolitaine"])
+        let europe = !words.isDisjoint(with: ["europe", "ue", "eu"]) || normalized.contains("union europeenne")
+        let dom = words.contains("dom")
+        if (france && (europe || dom)) || !words.isDisjoint(with: ["international", "monde", "tom", "hors", "vers", "destination"])
+            || (!(europe || dom) && !words.isDisjoint(with: ["etranger", "roaming", "itinerance"]))
+            || (!france && !europe && !dom && words.contains("depuis")) {
             self = .mixed
         } else if france {
             self = .france
@@ -92,16 +139,50 @@ enum PortalParser {
         try report(from: data).meters
     }
 
-    // “Mon forfait” displays the comma-separated clauses of Product.inFrance.
-    // Read complete benefits only, never per-call restrictions or destination counts.
     static func applyDomesticAllowances(_ text: String, to report: inout UsageReport) {
+        let limits = allowances(text, roaming: false)
+        report.sms = report.sms?.completing(with: limits.smsQuota)
+        report.calls = report.calls?.completing(with: limits.callsQuota)
+    }
+
+    static func applyRoamingAllowances(_ text: String, to report: inout UsageReport) {
+        var limits = allowances(text, roaming: true)
+        guard limits != RoamingUsage() else { return }
+        limits.sms = report.roaming?.sms?.completing(with: limits.smsQuota)
+        limits.calls = report.roaming?.calls?.completing(with: limits.callsQuota)
+        if limits.sms != nil { limits.smsQuota = nil }
+        if limits.calls != nil { limits.callsQuota = nil }
+        report.roaming = limits
+
+        // A shared UE/DOM allowance can complete a single combined meter only.
+        let combined = report.meters.indices.filter { report.meters[$0].isCombinedRoaming }
+        if combined.count == 1, let index = combined.first,
+           let limit = limits.limitGB, report.meters[index].limitGB == nil {
+            let meter = report.meters[index]
+            report.meters[index] = UsageMeter(id: meter.id, title: meter.title, usedGB: meter.usedGB, limitGB: limit)
+        }
+    }
+
+    // “Mon forfait” displays separate comma-separated clauses for inFrance and inEurope.
+    // Read complete benefits only, never per-call restrictions or destination counts.
+    private static func allowances(_ text: String, roaming: Bool) -> RoamingUsage {
+        var volumes: [Double] = []
         var sms: [CommunicationMeter.Quota] = []
         var calls: [CommunicationMeter.Quota] = []
         let clauses = text.replacing(#/[0-9],[0-9]/#) { $0.output.replacing(",", with: ".") }
         for clause in clauses.split(separator: ",") {
-            let benefit = normalized(String(clause))
-                .replacing(#/\.$/#, with: "")
-                .replacing(#/ (?:vers la|en) france(?: metropolitaine)?$/#, with: "")
+            var benefit = normalized(String(clause)).replacing(#/[.*]+$/#, with: "")
+            if roaming {
+                if let match = benefit.wholeMatch(of: #/jusqu['’]a (.+?) *(?:\/ *mois|par mois)(?: \([kmgt][ob] consommes sur votre enveloppe globale\))?/#),
+                   let volume = Quantity.parse(String(match.1))?.gigabytes(defaultingTo: nil) {
+                    volumes.append(volume)
+                    continue
+                }
+                benefit = benefit.replacing(#/ et zones definies dans le tableau des communications internationales$/#, with: "")
+            } else {
+                benefit = benefit.replacing(#/ en france(?: metropolitaine)?$/#, with: "")
+            }
+            benefit = benefit.replacing(#/ vers la france(?: metropolitaine)?$/#, with: "")
             if benefit.wholeMatch(of: #/appels? et sms(?: *\/ *mms)? illimites/#) != nil {
                 sms.append(.unlimited)
                 calls.append(.unlimited)
@@ -115,13 +196,11 @@ enum PortalParser {
                 calls.append(Service.calls.quota(benefit, context: ""))
             }
         }
-        func completing(_ meter: CommunicationMeter?, from limits: [CommunicationMeter.Quota]) -> CommunicationMeter? {
-            guard let meter, meter.quota == .unknown, let limit = limits.first,
-                  limits.allSatisfy({ $0 == limit }) else { return meter }
-            return CommunicationMeter(used: meter.used, quota: limit)
+        func unique<T: Equatable>(_ values: [T]) -> T? {
+            guard let value = values.first, values.allSatisfy({ $0 == value }) else { return nil }
+            return value
         }
-        report.sms = completing(report.sms, from: sms)
-        report.calls = completing(report.calls, from: calls)
+        return RoamingUsage(limitGB: unique(volumes), smsQuota: unique(sms), callsQuota: unique(calls))
     }
 
     static func report(from data: Data) throws -> UsageReport {
@@ -129,7 +208,7 @@ enum PortalParser {
             throw PortalError.invalidResponse
         }
         var meters: [UsageMeter] = []
-        var communications: [Service: [(domestic: Bool, meter: CommunicationMeter)]] = [:]
+        var communications: [Service: [(area: Coverage, meter: CommunicationMeter)]] = [:]
         var occurrences: [String: Int] = [:]
         for category in report.categories {
             for section in category.sousCategories {
@@ -139,11 +218,9 @@ enum PortalParser {
                     let context = headings.joined(separator: " · ")
                     guard !context.contains(#/\b(?:restante?s?|disponibles?|solde)\b/#) else { continue }
                     if let service = Service(labels: headings, detail: detail) {
-                        let area = Coverage(context)
-                        guard area == .france || area == .unknown,
+                        guard let area = Coverage.origin(in: headings),
                               let reading = service.reading(detail, context: context) else { continue }
-                        let domestic = area == .france || context.contains(#/\b(?:nationales?|nationals?|nationaux)\b/#)
-                        communications[service, default: []].append((domestic, reading))
+                        communications[service, default: []].append((area, reading))
                         continue
                     }
                     guard let reading = detail.valeur.reading else { continue }
@@ -177,15 +254,17 @@ enum PortalParser {
                 }
             }
         }
-        // Prefer a national total. Never sum overlapping or ambiguous subtotals.
-        func selected(_ service: Service) -> CommunicationMeter? {
-            guard let readings = communications[service] else { return nil }
-            let domestic = readings.filter(\.domestic)
-            let candidates = domestic.isEmpty ? readings : domestic
+        // Prefer a zone total. Never sum overlapping or ambiguous subtotals.
+        func selected(_ service: Service, roaming: Bool = false) -> CommunicationMeter? {
+            let readings = communications[service, default: []].filter { $0.area.isRoaming == roaming }
+            let totals = readings.filter { $0.area == (roaming ? .europeDOM : .france) }
+            let candidates = totals.isEmpty ? readings : totals
             return candidates.count == 1 ? candidates[0].meter : nil
         }
+        let abroad = RoamingUsage(sms: selected(.sms, roaming: true), calls: selected(.calls, roaming: true))
         return UsageReport(meters: meters.sorted { priority($0) < priority($1) },
-                           sms: selected(.sms), calls: selected(.calls))
+                           sms: selected(.sms), calls: selected(.calls),
+                           roaming: abroad == RoamingUsage() ? nil : abroad)
     }
 
     // The portal displays each "valeur / valeurRef" as used / allowance.
@@ -265,7 +344,7 @@ enum PortalParser {
         }
 
         func reading(_ detail: Report.Detail, context: String) -> CommunicationMeter? {
-            let excluded = #/\b(?:hors|surtaxes?|speciaux|recus?|entrants?|internationaux|internationales?|itinerance|correspondants?|destinataires?|bonus|recharge|option)\b/#
+            let excluded = #/\b(?:hors|surtaxes?|speciaux|recus?|entrants?|internationaux|internationales?|correspondants?|destinataires?|bonus|recharge|option)\b/#
             let value = detail.valeur.amount
             guard !context.contains(excluded), !context.contains("sms+"), !value.contains("mms") else { return nil }
             let pair = value.wholeMatch(of: #/(.+?) *(?:\/| sur ) *(.+)/#)

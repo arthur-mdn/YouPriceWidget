@@ -105,8 +105,111 @@ final class PortalParserTests: XCTestCase {
         let report = try PortalParser.report(from: data)
         XCTAssertEqual(report.sms, CommunicationMeter(used: 42, quota: .limited(100)))
         XCTAssertEqual(report.calls, CommunicationMeter(used: 3_912, quota: .limited(7_200)))
+        XCTAssertEqual(report.roaming?.sms, .init(used: 89, quota: .limited(100)))
+        XCTAssertEqual(report.roaming?.calls, .init(used: 601, quota: .limited(7_200)))
         XCTAssertEqual(report.meters, try PortalParser.meters(from: data))
         XCTAssertEqual(report.meters.map(\.usedGB), [37.9])
+    }
+
+    func testRoamingBenefitsDoNotCreateConsumptionOrChangeDomesticUsage() throws {
+        let domestic = try reportDetails(#"{"libelle":"SMS en France","valeur":15},{"libelle":"Appels en France","valeur":"1 h"}"#)
+        for suffix in ["", "."] {
+            var report = domestic
+            let plan = "Jusqu’à 18 Go/mois (Go consommés sur votre enveloppe globale)\(suffix), Appels et SMS/MMS illimités vers la France métropolitaine et zones définies dans le tableau des communications internationales**\(suffix)"
+            PortalParser.applyRoamingAllowances(plan, to: &report)
+            XCTAssertEqual(report.roaming, RoamingUsage(limitGB: 18, smsQuota: .unlimited, callsQuota: .unlimited))
+            XCTAssertEqual(report.meters, domestic.meters)
+            XCTAssertEqual(report.sms, domestic.sms)
+            XCTAssertEqual(report.calls, domestic.calls)
+            var empty = UsageReport(meters: [])
+            PortalParser.applyRoamingAllowances(plan, to: &empty)
+            XCTAssertTrue(empty.isEmpty)
+        }
+    }
+
+    func testRoamingOriginIsIndependentOfDestinationAndKeepsReportedAllowances() throws {
+        let data = Data(#"""
+        {"categories":[{"libelle":"Dans l’UE ou les DOM","sousCategories":[
+          {"libelle":"Internet mobile","detais":[{"valeur":"15 Mo"}]},
+          {"libelle":"Appels","detais":[{"libelle":"Heures d'appel vers la France métropolitaine","valeur":"00:16:23"}]},
+          {"libelle":"MMS/SMS","detais":[{"libelle":"SMS vers la France","valeur":0,"valeurRef":100}]}
+        ]}]}
+        """#.utf8)
+        var report = try PortalParser.report(from: data)
+        PortalParser.applyRoamingAllowances("Jusqu'à 12,5 Go/mois, Appels et SMS/MMS illimités", to: &report)
+        XCTAssertNil(report.sms)
+        XCTAssertNil(report.calls)
+        XCTAssertEqual(report.roaming?.sms, .init(used: 0, quota: .limited(100)))
+        XCTAssertEqual(report.roaming?.calls, .init(used: 983, quota: .unlimited))
+        let dataMeter = try XCTUnwrap(report.meters.first)
+        XCTAssertTrue(dataMeter.isRoaming)
+        XCTAssertTrue(dataMeter.isCombinedRoaming)
+        XCTAssertEqual(dataMeter.usedGB, 0.015)
+        XCTAssertEqual(dataMeter.limitGB, 12.5)
+    }
+
+    func testExcludedZonesAndDestinationsDoNotBecomeOrigins() throws {
+        for row in [
+            #"{"libelle":"SMS à destination de l’UE","valeur":4}"#,
+            #"{"libelle":"SMS depuis le Canada","valeur":5}"#,
+            #"{"libelle":"Appels hors UE","valeur":"9 min"}"#,
+            #"{"libelle":"SMS hors UE et DOM","valeur":6}"#
+        ] {
+            XCTAssertTrue(try reportDetails(row).isEmpty, row)
+        }
+        let meter = try XCTUnwrap(details(#"{"libelle":"Internet hors UE","valeur":"10 Mo"}"#).first)
+        XCTAssertFalse(meter.isRoaming)
+        XCTAssertFalse(meter.isDomestic)
+        let abroad = try reportDetails(#"{"libelle":"SMS depuis les DOM à destination de la France","valeur":3}"#)
+        XCTAssertEqual(abroad.roaming?.sms?.used, 3)
+        XCTAssertNil(abroad.sms)
+    }
+
+    func testDomesticOriginInBenefitCannotGrantRoamingAllowance() {
+        let benefit = "Appels et SMS/MMS illimités en France métropolitaine"
+        var report = UsageReport(meters: [], sms: .init(used: 9, quota: .unknown), calls: .init(used: 75, quota: .unknown))
+        PortalParser.applyRoamingAllowances(benefit, to: &report)
+        XCTAssertNil(report.roaming)
+        PortalParser.applyDomesticAllowances(benefit, to: &report)
+        XCTAssertEqual(report.sms?.quota, .unlimited)
+        XCTAssertEqual(report.calls?.quota, .unlimited)
+    }
+
+    func testRoamingOnlyReadingsAndAmbiguousTotals() throws {
+        let europe = try reportDetails(#"""
+        {"libelle":"SMS en Europe","valeur":"32 SMS"},
+        {"libelle":"Appels en itinérance depuis les DOM vers la France","valeur":"12 min"}
+        """#)
+        XCTAssertFalse(europe.isEmpty)
+        XCTAssertNil(europe.sms)
+        XCTAssertNil(europe.calls)
+        XCTAssertEqual(europe.roaming?.sms?.used, 32)
+        XCTAssertEqual(europe.roaming?.calls?.used, 720)
+
+        let components = #"{"libelle":"SMS en Europe","valeur":3},{"libelle":"SMS dans les DOM","valeur":7}"#
+        let separate = try reportDetails(components)
+        XCTAssertNil(separate.roaming?.sms)
+        let total = try reportDetails(components + #",{"libelle":"SMS UE / DOM","valeur":9}"#)
+        XCTAssertEqual(total.roaming?.sms?.used, 9)
+    }
+
+    func testSharedAllowanceDoesNotOverwriteExplicitOrPartialInternetQuotas() throws {
+        var report = try reportDetails(#"""
+        {"libelle":"Internet en France","valeur":"7 Go"},
+        {"libelle":"Internet UE ou DOM","valeur":"80 Mo","valeurRef":"8 Go"},
+        {"libelle":"Internet en Europe","valeur":"6 Mo"},
+        {"libelle":"Internet DOM","valeur":"37 Mo"}
+        """#)
+        PortalParser.applyRoamingAllowances("Jusqu’à 900 Mo par mois, 120 SMS, 2 h d'appels", to: &report)
+        XCTAssertEqual(report.meters.map(\.limitGB), [nil, 8, nil, nil])
+        XCTAssertEqual(report.meters.map(\.isRoaming), [false, true, true, true])
+        XCTAssertEqual(report.meters.map(\.isCombinedRoaming), [false, true, false, false])
+        XCTAssertEqual(report.roaming?.limitGB, 0.9)
+        XCTAssertEqual(report.roaming?.smsQuota, .limited(120))
+        XCTAssertEqual(report.roaming?.callsQuota, .limited(7_200))
+        var empty = UsageReport(meters: [])
+        PortalParser.applyRoamingAllowances("Jusqu’à 9 Go/mois, Jusqu’à 11 Go/mois, 2 h par appel", to: &empty)
+        XCTAssertNil(empty.roaming)
     }
 
     func testSMSCountAndQuotaWithoutData() throws {
@@ -153,7 +256,9 @@ final class PortalParserTests: XCTestCase {
         for row in [
             #"{"libelle":"SMS/MMS","valeur":28}"#, #"{"libelle":"SMS restants","valeur":55}"#,
             #"{"valeur":"90 SMS / MMS"}"#, #"{"libelle":"SMS+","valeur":3}"#,
-            #"{"libelle":"SMS hors forfait","valeur":8}"#, #"{"libelle":"SMS en Europe","valeur":"32 SMS"}"#,
+            #"{"libelle":"SMS hors forfait","valeur":8}"#, #"{"libelle":"SMS vers l’Europe","valeur":"32 SMS"}"#,
+            #"{"libelle":"SMS vers la France","valeur":7}"#, #"{"libelle":"Appels en itinérance","valeur":"20 min"}"#,
+            #"{"libelle":"Appels depuis la France vers les DOM","valeur":"3 min"}"#,
             #"{"libelle":"SMS reçus","valeur":18}"#, #"{"libelle":"SMS","valeur":"12,80 €"}"#,
             #"{"libelle":"SMS","valeur":0.9}"#, #"{"libelle":"SMS","valeur":-1}"#,
             #"{"libelle":"SMS","valeur":null}"#, #"{"libelle":"Nombre de destinataires SMS","valeur":127}"#,

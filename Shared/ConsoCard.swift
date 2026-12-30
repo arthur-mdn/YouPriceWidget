@@ -91,6 +91,13 @@ struct ConsoCard: View {
     private var selected: CounterReading? { CounterReading(counter, in: snapshot) }
     private var quota: UsageQuota? { selected.flatMap(UsageQuota.init) }
     private var hasRing: Bool { !compact && quota != nil }
+    private var isRoaming: Bool { snapshot.roaming != nil }
+    private var hasUsage: Bool { snapshot.meter != nil || snapshot.sms != nil || snapshot.calls != nil }
+    private var hasOverview: Bool {
+        if hasUsage { return true }
+        guard isRoaming, snapshot.updatedAt != nil else { return false }
+        return WidgetCounter.allCases.contains { RoamingAllowance($0, in: snapshot.roaming) != nil }
+    }
 
     private var notice: String? {
         if snapshot.issue == .selectMeter { return "Internet à choisir" }
@@ -122,12 +129,16 @@ struct ConsoCard: View {
                 VStack(alignment: .leading, spacing: 0) {
                     header(width: geo.size.width)
                     Spacer(minLength: 3)
-                    if counter == .all && snapshot.hasReadings {
+                    if counter == .all && hasOverview {
                         overview
                         Spacer(minLength: 3)
                         status(width: geo.size.width)
                     } else if let meter = selected {
                         reading(meter)
+                        Spacer(minLength: 3)
+                        status(width: geo.size.width)
+                    } else if isRoaming && snapshot.updatedAt != nil {
+                        missingRoamingUsage
                         Spacer(minLength: 3)
                         status(width: geo.size.width)
                     } else if snapshot.updatedAt != nil && snapshot.issue == nil {
@@ -163,7 +174,8 @@ struct ConsoCard: View {
             // Laisser assez de place quand deux lignes ont les mêmes quatre derniers chiffres.
             let longNumber = line?.hasPrefix("•") == true && suffix.count > 5
             let narrow = compact || width < 320
-            let tight = narrow && longNumber
+            let showZone = isRoaming && counter == .all && hasOverview && (!compact || showDay)
+            let tight = (narrow && longNumber) || (showZone && compact && width < 155)
             let showSignal = line == nil || (!narrow && !longNumber)
             let enlarged = isLight && !tight
             let brandSize: CGFloat = (compact ? 11 : 13) + (enlarged ? 1 : 0)
@@ -175,8 +187,8 @@ struct ConsoCard: View {
                     .widgetAccentable()
                     .accessibilityHidden(true)
             }
-            Text("YouPrice")
-                .font(.system(size: brandSize, weight: .bold))
+            Text(showZone ? (compact ? "UE et DOM" : "YouPrice · UE et DOM") : "YouPrice")
+                .font(.system(size: showZone && compact && tight ? 10 : brandSize, weight: .bold))
                 .foregroundStyle(accent)
                 .fixedSize()
             if let line {
@@ -229,7 +241,8 @@ struct ConsoCard: View {
 
     private func overviewRow(_ kind: WidgetCounter) -> some View {
         let meter = CounterReading(kind, in: snapshot)
-        let title = kind == .internet ? meter?.title ?? kind.title : kind.title
+        let allowance = meter == nil ? RoamingAllowance(kind, in: snapshot.roaming) : nil
+        let title = !isRoaming && kind == .internet ? meter?.title ?? kind.title : kind.title
         let size: CGFloat = compact ? (notice == nil ? 17 : 15) : 19
         return HStack(spacing: compact ? 6 : 9) {
             Image(systemName: kind.icon)
@@ -243,11 +256,12 @@ struct ConsoCard: View {
                     .foregroundStyle(secondary)
                 Spacer(minLength: 0)
             }
-            if let meter {
-                let quota = UsageQuota(meter)
+            if meter != nil || allowance != nil {
+                let quota = meter.flatMap(UsageQuota.init)
                 let over = quota?.isOver == true && redaction.isEmpty
-                let limit = meter.unlimited ? (compact ? "∞" : "Illimité") : quota?.limitText ?? "—"
-                let amount = meter.amount(meter.used)
+                let limit = meter?.unlimited == true ? (compact ? "∞" : "Illimité")
+                    : quota?.limitText ?? allowance?.text(compact: compact) ?? "—"
+                let amount = meter.map { $0.amount($0.used) } ?? CounterReading.Amount(number: "—")
                 let value = formatted(amount, size: size, unitScale: 0.79)
                 let sms = Text(compact && kind == .sms ? " SMS" : "")
                     .font(.system(size: size * 0.77, weight: labelWeight, design: .rounded))
@@ -267,7 +281,24 @@ struct ConsoCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
-        .accessibilityValue(meter?.usageDescription ?? "Non renseigné")
+        .accessibilityValue(meter?.usageDescription ?? allowance.map {
+            "Consommation non publiée, " + $0.label(for: kind)
+        } ?? "Non renseigné")
+    }
+
+    private var missingRoamingUsage: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(counter.roamingTitle)
+                .font(.system(size: titleSize, weight: labelWeight))
+                .foregroundStyle(secondary)
+            if let allowance = RoamingAllowance(counter, in: snapshot.roaming) {
+                Text(allowance.label(for: counter))
+                    .font(.system(size: compact ? 19 : 23, weight: .bold))
+            }
+            Text("Conso non publiée")
+                .font(.system(size: compact ? 12 : 14, weight: captionWeight))
+                .foregroundStyle(secondary)
+        }
     }
 
     private func reading(_ meter: CounterReading) -> some View {
@@ -292,7 +323,7 @@ struct ConsoCard: View {
                 usageBar(quota)
                     .frame(height: 7)
                     .padding(.top, showDay ? 2 : 6)
-            } else if quota == nil && counter != .internet {
+            } else if quota == nil && (counter != .internet || isRoaming) {
                 Label(meter.unlimited ? "Forfait illimité" : "Plafond inconnu",
                       systemImage: meter.unlimited ? "infinity" : "questionmark.circle")
                     .font(.system(size: compact ? 12 : 14, weight: captionWeight))
@@ -348,7 +379,7 @@ struct ConsoCard: View {
     @ViewBuilder private var symbol: some View {
         if let quota {
             gaugeRing(quota)
-        } else if counter == .internet && snapshot.meter != nil && snapshot.issue == nil {
+        } else if counter == .internet && !isRoaming && snapshot.meter != nil && snapshot.issue == nil {
             VStack(spacing: 6) {
                 Image(systemName: "slider.horizontal.3").font(.title2)
                 Text("Forfait à préciser")
@@ -447,13 +478,17 @@ struct ConsoCard: View {
                     .foregroundStyle(warning)
             }
             HStack(spacing: isLight ? 7 : 4) {
-                if counter == .all && !showDay {
-                    if compact, let meter = snapshot.meter {
-                        Text(meter.shortTitle.replacing("Internet en ", with: "Internet "))
+                if counter == .all && hasOverview && !showDay {
+                    if compact && isRoaming {
+                        Text("UE et DOM")
+                            .fontWeight(labelWeight)
+                            .foregroundStyle(accent)
+                    } else if compact, let meter = snapshot.meter {
+                        Text(meter.shortTitle == "Internet en France" ? "France" : meter.shortTitle)
                             .fontWeight(labelWeight)
                             .foregroundStyle(accent)
                     } else if !compact {
-                        Text("Consommé / forfait")
+                        Text(hasUsage ? "Consommé / forfait" : "Conso non publiée")
                             .foregroundStyle(accent)
                     }
                     Spacer(minLength: 0)

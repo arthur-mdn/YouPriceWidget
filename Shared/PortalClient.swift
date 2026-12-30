@@ -71,7 +71,7 @@ struct PortalClient: UsageAPI {
 
     func report(line: String, session: PortalSession) async throws -> UsageReport {
         let report = try await PortalParser.report(from: fetch(.usage(line), session: session))
-        return await Self.withPlanLimits(report, line: line) { resource in
+        return await Self.withPlanLimits(report, line: line, includeRoaming: true) { resource in
             try await fetch(resource, session: session)
         }
     }
@@ -143,18 +143,23 @@ struct PortalClient: UsageAPI {
 extension PortalClient {
     // Keep the summary when a plan is ambiguous or either optional request fails.
     // One lookup for all missing allowances. The order and product data stays transient.
-    static func withPlanLimits(_ report: UsageReport, line: String,
+    static func withPlanLimits(_ report: UsageReport, line: String, includeRoaming: Bool = false,
                                load: (Resource) async throws -> Data) async -> UsageReport {
+        guard !report.isEmpty, let number = mobileNumber(line) else { return report }
         let meters = report.meters
         let candidates = meters.indices.filter { isDomesticInternet(meters[$0].title) }
         let domestic = candidates.count == 1 ? candidates.first : nil
         let needsVolume = domestic.map { meters[$0].limitGB == nil } ?? false
         let needsCommunications = report.sms?.quota == .unknown || report.calls?.quota == .unknown
-        guard needsVolume || needsCommunications else { return report }
+        guard needsVolume || needsCommunications || (includeRoaming && needsRoamingPlan(report)) else {
+            return report
+        }
         do {
             let decoder = JSONDecoder()
             let orders = try await decoder.decode(Orders.self, from: load(.orders))
-            let active = orders.result.flatMap(\.items).filter { $0.etatLigne == "Active" && $0.phoneNumber == line }
+            let active = orders.result.flatMap(\.items).filter {
+                $0.etatLigne == "Active" && $0.phoneNumber.flatMap(mobileNumber) == number
+            }
             guard active.count == 1, let id = active.first?.productId?.value else { return report }
             let plan = try await decoder.decode(Plan.self, from: load(.product(id)))
             guard plan.id == nil || plan.id?.value == id else { return report }
@@ -166,10 +171,27 @@ extension PortalClient {
             if needsCommunications, let text = plan.inFrance {
                 PortalParser.applyDomesticAllowances(text, to: &result)
             }
+            if let text = plan.inEurope {
+                PortalParser.applyRoamingAllowances(text, to: &result)
+            }
             return result
         } catch {
             return report
         }
+    }
+
+    private static func needsRoamingPlan(_ report: UsageReport) -> Bool {
+        guard let roaming = report.roaming else { return true }
+        let sms = roaming.sms?.quota ?? roaming.smsQuota ?? .unknown
+        let calls = roaming.calls?.quota ?? roaming.callsQuota ?? .unknown
+        let hasLimit = roaming.limitGB != nil || report.meters.contains { $0.isCombinedRoaming && $0.limitGB != nil }
+        return !hasLimit || sms == .unknown || calls == .unknown
+    }
+
+    // Validate the full French mobile prefix before comparing national digits.
+    private static func mobileNumber(_ value: String) -> Substring? {
+        let number = value.filter { !$0.isWhitespace }
+        return number.wholeMatch(of: #/(?:0|(?:\+|00)?33)([67][0-9]{8})/#)?.1
     }
 
     private static func isDomesticInternet(_ title: String) -> Bool {
@@ -208,14 +230,16 @@ extension PortalClient {
     private struct Plan: Decodable {
         let id: ProductID?
         let inFrance: String?
+        let inEurope: String?
         let fixedLimitGB: Double?
 
-        enum CodingKeys: CodingKey { case id, inFrance, isAjustable, tarifs }
+        enum CodingKeys: CodingKey { case id, inFrance, inEurope, isAjustable, tarifs }
 
         init(from decoder: Decoder) throws {
             let values = try decoder.container(keyedBy: CodingKeys.self)
             id = try values.decodeIfPresent(ProductID.self, forKey: .id)
             inFrance = try? values.decode(String.self, forKey: .inFrance)
+            inEurope = try? values.decode(String.self, forKey: .inEurope)
             // Adjustable data tiers do not affect the domestic calls and SMS benefits.
             let fixed = !values.contains(.isAjustable) || (try? values.decode(Bool.self, forKey: .isAjustable)) == false
             if fixed,

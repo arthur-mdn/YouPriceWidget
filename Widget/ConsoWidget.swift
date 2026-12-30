@@ -49,12 +49,22 @@ extension WidgetCounter: AppEnum {
     ]
 }
 
+extension UsageZone: AppEnum {
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Zone"
+    static let caseDisplayRepresentations: [UsageZone: DisplayRepresentation] = [
+        .app: "Zone de l’app", .france: "France", .europeDOM: "UE et DOM"
+    ]
+}
+
 struct ConsoConfiguration: WidgetConfigurationIntent {
     static let title: LocalizedStringResource = "YouPrice Conso"
     static let description = IntentDescription("Suivez un compteur ou les trois consommations de la ligne sur un seul widget.")
 
     @Parameter(title: "Ligne", description: "Par défaut, ce widget suit la ligne choisie dans l’app.")
     var line: WidgetLine?
+
+    @Parameter(title: "Zone", description: "L’UE et les DOM partagent une même enveloppe Internet.", default: .app)
+    var zone: UsageZone
 
     @Parameter(title: "Compteur", description: "Le mode « Tous les compteurs » réunit les consommations et leurs plafonds.", default: .internet)
     var counter: WidgetCounter
@@ -63,30 +73,50 @@ struct ConsoConfiguration: WidgetConfigurationIntent {
     var gaugeMode: GaugeMode
 
     @Parameter(title: "Forfait (Go)",
-               description: "Facultatif. Indiquez le volume inclus si YouPrice ne le précise pas.",
+               description: "Facultatif. Indiquez le volume inclus en France si YouPrice ne le précise pas.",
                controlStyle: .field)
     var allowance: Double?
 
     static var parameterSummary: some ParameterSummary {
         Switch(\.$counter) {
             Case(.internet) {
-                Summary {
-                    \.$line
-                    \.$counter
-                    \.$gaugeMode
-                    \.$allowance
+                When(\.$zone, .equalTo, UsageZone.europeDOM) {
+                    Summary {
+                        \.$line
+                        \.$zone
+                        \.$counter
+                        \.$gaugeMode
+                    }
+                } otherwise: {
+                    Summary {
+                        \.$line
+                        \.$zone
+                        \.$counter
+                        \.$gaugeMode
+                        \.$allowance
+                    }
                 }
             }
             Case(.all) {
-                Summary {
-                    \.$line
-                    \.$counter
-                    \.$allowance
+                When(\.$zone, .equalTo, UsageZone.europeDOM) {
+                    Summary {
+                        \.$line
+                        \.$zone
+                        \.$counter
+                    }
+                } otherwise: {
+                    Summary {
+                        \.$line
+                        \.$zone
+                        \.$counter
+                        \.$allowance
+                    }
                 }
             }
             DefaultCase {
                 Summary {
                     \.$line
+                    \.$zone
                     \.$counter
                     \.$gaugeMode
                 }
@@ -97,7 +127,7 @@ struct ConsoConfiguration: WidgetConfigurationIntent {
     var lineID: String? { line?.id == WidgetLine.appLine.id ? nil : line?.id }
 
     var fallbackLimitGB: Double? {
-        guard counter.includesInternet, let allowance, allowance.isFinite, allowance > 0 else { return nil }
+        guard zone != .europeDOM, counter.includesInternet, let allowance, allowance.isFinite, allowance > 0 else { return nil }
         return allowance
     }
 }
@@ -107,27 +137,31 @@ private struct ConsoEntry: TimelineEntry {
     let snapshot: WidgetSnapshot
     let gaugeMode: GaugeMode
     let counter: WidgetCounter
+    let zone: UsageZone
 }
 
 private struct ConsoProvider: AppIntentTimelineProvider {
     func placeholder(in context: Context) -> ConsoEntry {
-        ConsoEntry(date: .now, snapshot: .example, gaugeMode: .used, counter: .internet)
+        ConsoEntry(date: .now, snapshot: .example, gaugeMode: .used, counter: .internet, zone: .app)
     }
 
     func snapshot(for configuration: ConsoConfiguration, in context: Context) async -> ConsoEntry {
-        let snapshot = context.isPreview ? WidgetSnapshot.example
-            : UsageStore.cached(lineID: configuration.lineID, fallbackLimitGB: configuration.fallbackLimitGB)
+        let snapshot = context.isPreview ? WidgetSnapshot.example(for: configuration.zone)
+            : UsageStore.cached(lineID: configuration.lineID, fallbackLimitGB: configuration.fallbackLimitGB,
+                                zone: configuration.zone)
         return ConsoEntry(date: .now, snapshot: snapshot.forCounter(configuration.counter),
-                          gaugeMode: configuration.gaugeMode, counter: configuration.counter)
+                          gaugeMode: configuration.gaugeMode, counter: configuration.counter, zone: configuration.zone)
     }
 
     func timeline(for configuration: ConsoConfiguration, in context: Context) async -> Timeline<ConsoEntry> {
-        var snapshot = await UsageStore.refreshWidget(lineID: configuration.lineID, fallbackLimitGB: configuration.fallbackLimitGB)
+        var snapshot = await UsageStore.refreshWidget(lineID: configuration.lineID, fallbackLimitGB: configuration.fallbackLimitGB,
+                                                      zone: configuration.zone)
             .forCounter(configuration.counter)
         let now = Date()
         if let expires = snapshot.expiresAt, expires <= now { snapshot.issue = .expired }
         func entry(_ date: Date, _ value: WidgetSnapshot) -> ConsoEntry {
-            ConsoEntry(date: date, snapshot: value, gaugeMode: configuration.gaugeMode, counter: configuration.counter)
+            ConsoEntry(date: date, snapshot: value, gaugeMode: configuration.gaugeMode,
+                       counter: configuration.counter, zone: configuration.zone)
         }
         var entries = [entry(now, snapshot)]
         // Programmer les changements locaux même si iOS diffère le prochain accès réseau.
@@ -163,7 +197,7 @@ private struct WidgetContent: View {
         ConsoCard(snapshot: entry.snapshot, date: entry.date, compact: family == .systemSmall,
                   gaugeMode: entry.gaugeMode, counter: entry.counter)
             .containerBackground(for: .widget) { ConsoCard.background }
-            .widgetURL(entry.snapshot.actionURL(for: entry.counter))
+            .widgetURL(entry.snapshot.actionURL(for: entry.counter, zone: entry.zone))
     }
 }
 

@@ -120,9 +120,9 @@ struct Dashboard: View {
             }
             if state.session != nil && !state.lines.isEmpty && state.issue != .lineUnavailable {
                 VStack(spacing: 0) {
-                    if state.displayedID != nil {
+                    if state.displayedID != nil || (model.widgetZone != .app && state.line != nil) {
                         HStack {
-                            Label("Ligne du widget", systemImage: "simcard")
+                            Label("Vue du widget", systemImage: "rectangle.on.rectangle")
                             Spacer()
                             Button("Retour à l’app") { model.showDefaultLine() }
                         }
@@ -130,17 +130,21 @@ struct Dashboard: View {
                     } else {
                         selectionRow("Ligne par défaut", value: state.line.map(state.label) ?? "Choisir", icon: "simcard", sheet: .lines)
                     }
-                    if !state.meters.isEmpty {
+                    if state.updatedAt != nil || !state.meters.isEmpty {
                         Divider().overlay(Palette.caption(scheme).opacity(0.22))
-                        selectionRow("Zone Internet", value: state.selectedMeter?.selectorTitle ?? "Choisir",
-                                     icon: "chart.bar", sheet: .meters)
+                        let label = snapshot.roaming != nil ? "UE et DOM" : (snapshot.issue == .selectMeter ? "Choisir" : "France")
+                        selectionRow("Zone", value: snapshot.meter?.zoneTitle ?? label, icon: "globe.europe.africa", sheet: .meters)
                     }
                 }
                 .padding(.horizontal, 16)
                 .background(Palette.surface(scheme), in: RoundedRectangle(cornerRadius: 20))
                 .disabled(model.busy)
             }
-            if model.preview.includesInternet, let meter = state.selectedMeter, meter.limitGB == nil {
+            if snapshot.roaming != nil && snapshot.updatedAt != nil {
+                Label("L’UE et les DOM partagent une enveloppe incluse dans le forfait. Un tiret indique une valeur que YouPrice ne précise pas.", systemImage: "info.circle")
+                    .font(.footnote).foregroundStyle(Palette.caption(scheme))
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if model.preview.includesInternet, let meter = snapshot.meter, meter.limitGB == nil {
                 Label("Plafond non précisé par YouPrice. Pour afficher la jauge, maintenez le doigt sur le widget, choisissez « Modifier le widget » et renseignez « Forfait (Go) ».", systemImage: "gauge.with.dots.needle.50percent")
                     .font(.footnote).foregroundStyle(Palette.caption(scheme))
                     .fixedSize(horizontal: false, vertical: true)
@@ -219,28 +223,65 @@ struct Dashboard: View {
                     }
                     .listRowBackground(Palette.surface(scheme))
                 } else {
+                    if !state.meters.contains(where: \.isDomestic) {
+                        zoneRow(.france, title: "France", limit: nil)
+                    }
                     ForEach(state.meters) { meter in
                         Button { model.choose(meter: meter) } label: {
                             HStack {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text(meter.selectorTitle).font(.headline)
+                                    Text(meter.zoneTitle).font(.headline)
                                     let used = DisplayVolume(meter.usedGB, limitGB: meter.limitGB)
                                     Text(used.text + (meter.limitGB.map { " / " + DisplayVolume($0).text } ?? ""))
                                         .font(.subheadline).foregroundStyle(Palette.caption(scheme))
                                 }
                                 Spacer()
-                                if state.meterID == meter.id { Image(systemName: "checkmark") }
+                                if model.snapshot.meter?.id == meter.id { Image(systemName: "checkmark") }
                             }
                         }
                     }
                     .listRowBackground(Palette.surface(scheme))
+                    if !state.meters.contains(where: \.isRoaming) {
+                        zoneRow(.europeDOM, title: "UE et DOM", limit: state.record?.roaming?.limitGB)
+                    }
                 }
             }
             .scrollContentBackground(.hidden)
             .background(Palette.canvas(scheme))
-            .navigationTitle(lines ? "Quelle ligne ?" : "Quel compteur Internet ?")
+            .navigationTitle(lines ? "Quelle ligne ?" : "Quelle zone ?")
             .toolbar { Button("Fermer") { model.sheet = nil } }
         }
         .presentationDetents([.medium, .large])
+    }
+
+    private func zoneRow(_ zone: UsageZone, title: String, limit: Double?) -> some View {
+        Button { model.choose(zone: zone) } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.headline)
+                    if let limit {
+                        Text("Enveloppe de " + DisplayVolume(limit).text)
+                            .font(.subheadline).foregroundStyle(Palette.caption(scheme))
+                    }
+                }
+                Spacer()
+                if (model.snapshot.roaming != nil) == (zone == .europeDOM) && model.snapshot.issue != .selectMeter {
+                    Image(systemName: "checkmark")
+                }
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .listRowBackground(Palette.surface(scheme))
+    }
+}
+
+private extension UsageMeter {
+    var zoneTitle: String {
+        switch selectorTitle {
+        case "En France": "France"
+        case "Europe et DOM": "UE et DOM"
+        default: selectorTitle
+        }
     }
 }

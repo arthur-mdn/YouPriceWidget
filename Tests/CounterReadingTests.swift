@@ -3,6 +3,31 @@ import XCTest
 @testable import YouPriceWidget
 
 final class CounterReadingTests: XCTestCase {
+    func testRoamingBenefitsDoNotCreateReadingsOrGauges() throws {
+        var snapshot = WidgetSnapshot(updatedAt: .now)
+        snapshot.roaming = RoamingUsage(limitGB: 18, smsQuota: .unlimited, callsQuota: .unlimited)
+        for kind in [WidgetCounter.internet, .sms, .calls] {
+            XCTAssertNil(CounterReading(kind, in: snapshot))
+            let allowance = try XCTUnwrap(RoamingAllowance(kind, in: snapshot.roaming))
+            XCTAssertEqual(allowance.text(compact: true), kind == .internet ? "18 Go" : "∞")
+            XCTAssertEqual(allowance.text(compact: false), kind == .internet ? "18 Go" : "Illimité")
+        }
+        snapshot.sms = .init(used: 0, quota: .unlimited)
+        let sms = try XCTUnwrap(CounterReading(.sms, in: snapshot))
+        XCTAssertEqual(sms.title, "SMS · UE et DOM")
+        XCTAssertEqual(sms.amount(sms.used).text, "0")
+        XCTAssertNil(UsageQuota(sms))
+    }
+
+    func testRoamingLimitFormattingWithoutUsage() {
+        let plan = RoamingUsage(limitGB: 0.25, smsQuota: .limited(75), callsQuota: .limited(5400))
+        XCTAssertEqual(RoamingAllowance(.internet, in: plan)?.text(compact: true), "250 Mo")
+        XCTAssertEqual(RoamingAllowance(.sms, in: plan)?.label(for: .sms), "75 SMS inclus")
+        XCTAssertEqual(RoamingAllowance(.calls, in: plan)?.text(compact: false), "1 h 30")
+        XCTAssertNil(RoamingAllowance(.internet, in: RoamingUsage(limitGB: 0)))
+        XCTAssertNil(RoamingAllowance(.calls, in: RoamingUsage(callsQuota: .unknown)))
+    }
+
     func testCommunicationWidgetsDoNotRequireAnInternetZone() throws {
         var snapshot = WidgetSnapshot.example
         snapshot.meter = nil
@@ -124,6 +149,32 @@ final class CounterReadingTests: XCTestCase {
         pairAttachment.name = "Compteurs-Illimites"
         pairAttachment.lifetime = .keepAlways
         add(pairAttachment)
+
+        var abroad = WidgetSnapshot(lineLabel: sample.lineLabel, updatedAt: date)
+        abroad.roaming = RoamingUsage(limitGB: 18, smsQuota: .unlimited, callsQuota: .unlimited)
+        var partiallyReported = abroad
+        partiallyReported.sms = .init(used: 3, quota: .unlimited)
+        partiallyReported.issue = .expired
+        let roamingViews = VStack(spacing: 12) {
+            HStack(spacing: 12) {
+                card(.all, abroad, 141, true)
+                card(.all, abroad, 141, false)
+            }
+            HStack(spacing: 12) {
+                card(.internet, abroad, 141, true)
+                card(.calls, abroad, 141, false)
+            }.environment(\.colorScheme, .dark)
+            HStack(spacing: 12) {
+                card(.all, partiallyReported, 141, true)
+                card(.sms, partiallyReported, 141, false)
+            }
+        }.padding(12).environment(\.colorScheme, .light)
+        let roamingRenderer = ImageRenderer(content: roamingViews)
+        roamingRenderer.scale = 2
+        let roamingAttachment = XCTAttachment(image: try XCTUnwrap(roamingRenderer.uiImage))
+        roamingAttachment.name = "Compteurs-UE-DOM"
+        roamingAttachment.lifetime = .keepAlways
+        add(roamingAttachment)
 
         let edgeCases = VStack(spacing: 12) {
             ForEach([WidgetCounter.all, .calls, .sms, .internet], id: \.self) { kind in

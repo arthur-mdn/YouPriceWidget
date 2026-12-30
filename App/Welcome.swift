@@ -116,9 +116,9 @@ struct AboutView: View {
                         Text("Dans « Modifier le widget », touchez « Compteur » et choisissez Internet, SMS, Appels ou Tous les compteurs. Le choix dans l’app sert à prévisualiser chaque vue.")
                         Text("La vue d’ensemble affiche les trois consommations et leurs plafonds. Le symbole ∞ signifie illimité. Un tiret indique une valeur absente du relevé.")
                         Text("Pour un seul compteur, choisissez « Consommé » ou « Restant » dans « Jauge ». Si le plafond est inconnu ou illimité, le widget indique la consommation.")
-                        Text("La zone choisie dans l’app concerne Internet. Pour les SMS et les appels, l’app privilégie les totaux en France. Si le relevé ne précise pas les plafonds, l’app vérifie les services inclus en France dans votre forfait.")
-                        Text("Si le suivi ne précise pas le plafond, l’app consulte le détail du forfait YouPrice pour les données en France. Si la limite reste inconnue, saisissez le volume inclus dans « Forfait (Go) » en modifiant le widget.")
-                        Text("Cette valeur facultative concerne uniquement ce widget. Vérifiez-la en cas de changement de ligne ou de compteur. Le plafond fourni par YouPrice reste prioritaire.")
+                        Text("Dans « Zone », choisissez « France » ou « UE et DOM » pour les trois compteurs. « Zone de l’app » suit votre choix pour cette ligne.")
+                        Text("L’UE et les DOM partagent une enveloppe Internet. Si YouPrice indique le plafond sans publier la consommation, le widget affiche le plafond seul.")
+                        Text("Si le plafond Internet en France reste inconnu, renseignez « Forfait (Go) » dans les réglages du widget. Cette valeur ne vaut que pour ce widget et YouPrice reste prioritaire.")
                     }
                     DisclosureGroup("Actualisation") {
                         Text("L’heure affichée correspond à la dernière lecture du portail. YouPrice peut comptabiliser vos usages avec un décalage.")

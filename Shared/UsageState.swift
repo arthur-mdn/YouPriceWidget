@@ -53,6 +53,10 @@ enum PortalError: String, Codable, Error, Sendable {
     var needsLogin: Bool { self == .signedOut || self == .expired }
 }
 
+enum UsageZone: String, Codable, CaseIterable, Sendable {
+    case app, france, europeDOM
+}
+
 struct WidgetSnapshot: Codable, Equatable, Sendable {
     var lineLabel: String?
     var meter: UsageMeter?
@@ -62,8 +66,10 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
     var lineID: String?
     var sms: CommunicationMeter?
     var calls: CommunicationMeter?
+    // Non-nil only when this snapshot is scoped to the shared EU/DOM allowance.
+    var roaming: RoamingUsage?
 
-    var hasReadings: Bool { meter != nil || sms != nil || calls != nil }
+    var hasReadings: Bool { meter != nil || sms != nil || calls != nil || (roaming != nil && updatedAt != nil) }
 
     static let signedOut = WidgetSnapshot(issue: .signedOut)
     static var example: Self {
@@ -72,6 +78,14 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
              updatedAt: .now,
              sms: CommunicationMeter(used: 124, quota: .unlimited),
              calls: CommunicationMeter(used: 83 * 60, quota: .limited(2 * 3600)))
+    }
+
+    static func example(for zone: UsageZone) -> Self {
+        guard zone == .europeDOM else { return .example }
+        return Self(lineLabel: "•• •• •• 12 34",
+                    meter: UsageMeter(id: "example-ue", title: "UE et DOM", usedGB: 2.4, limitGB: 18),
+                    updatedAt: .now, sms: .init(used: 15, quota: .unlimited),
+                    calls: .init(used: 480, quota: .unlimited), roaming: .init(limitGB: 18))
     }
 
     var staleAt: Date? {
@@ -93,9 +107,11 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
         return URL(string: base + "?line=" + uuid.uuidString)!
     }
 
-    func actionURL(for counter: WidgetCounter) -> URL {
-        guard counter != .internet else { return actionURL }
-        return actionURL.appending(queryItems: [URLQueryItem(name: "counter", value: counter.rawValue)])
+    func actionURL(for counter: WidgetCounter, zone: UsageZone = .app) -> URL {
+        var url = actionURL
+        if counter != .internet { url.append(queryItems: [URLQueryItem(name: "counter", value: counter.rawValue)]) }
+        if zone != .app { url.append(queryItems: [URLQueryItem(name: "zone", value: zone.rawValue)]) }
+        return url
     }
 }
 
@@ -114,17 +130,24 @@ struct LineRecord: Codable, Sendable {
     var issue: PortalError?
     var sms: CommunicationMeter?
     var calls: CommunicationMeter?
+    var roaming: RoamingUsage?
+    var preferredZone: UsageZone?
 
     var selectedMeter: UsageMeter? { meters.first { $0.id == meterID } }
 
     mutating func receive(_ report: UsageReport, at date: Date, preferDomestic: Bool) {
         let firstReading = meters.isEmpty && meterID == nil
+        if preferredZone == nil && selectedMeter?.isRoaming == true { preferredZone = .europeDOM }
         meters = report.meters
         sms = report.sms
         calls = report.calls
+        roaming = report.roaming
         updatedAt = date
         // Keep the preferred Internet zone if this report only contains SMS or calls.
-        if firstReading && preferDomestic && meters.count > 1 {
+        if firstReading && preferredZone == nil && meters.isEmpty && sms == nil && calls == nil &&
+            (roaming?.sms != nil || roaming?.calls != nil) {
+            preferredZone = .europeDOM
+        } else if firstReading && preferDomestic && meters.count > 1 {
             // A newly pinned line can start on its unique domestic data meter.
             let domestic = meters.filter { $0.shortTitle == "Internet en France" }
             if domestic.count == 1 { meterID = domestic[0].id }
@@ -241,7 +264,7 @@ struct UsageState: Codable, Sendable {
         // A temporary network error during sign-in must not orphan existing widgets.
         var fresh = Self(session: newSession)
         fresh.pendingAppKey = appLine.map(Self.key) ?? pendingAppKey
-        fresh.records = records.mapValues { LineRecord(id: $0.id, meterID: $0.meterID) }
+        fresh.records = records.mapValues { LineRecord(id: $0.id, meterID: $0.meterID, preferredZone: $0.preferredZone) }
         return fresh
     }
 
@@ -296,15 +319,28 @@ struct UsageState: Codable, Sendable {
         return (masked + pairs).joined(separator: " ")
     }
 
-    var snapshot: WidgetSnapshot {
-        WidgetSnapshot(lineLabel: line.map(label), meter: selectedMeter, updatedAt: updatedAt,
-                       issue: issue, expiresAt: session?.expiresAt, lineID: displayedID,
-                       sms: record?.sms, calls: record?.calls)
-    }
+    var snapshot: WidgetSnapshot { widgetSnapshot(fallbackLimitGB: nil) }
 
-    func widgetSnapshot(fallbackLimitGB: Double?) -> WidgetSnapshot {
-        var result = snapshot
-        if let meter = result.meter, meter.limitGB == nil,
+    func widgetSnapshot(fallbackLimitGB: Double?, zone: UsageZone = .app) -> WidgetSnapshot {
+        let preference = zone == .app ? record?.preferredZone ?? .app : zone
+        let isRoaming = preference == .europeDOM || (preference == .app && selectedMeter?.isRoaming == true)
+        let regional = isRoaming ? record?.roaming ?? RoamingUsage() : nil
+        var meter = selectedMeter
+        var notice = issue
+        if preference != .app {
+            let candidates = meters.filter { isRoaming ? $0.isRoaming : $0.isDomestic }
+            if !candidates.contains(where: { $0.id == meterID }) {
+                let combined = candidates.filter(\.isCombinedRoaming)
+                meter = combined.count == 1 ? combined.first : (candidates.count == 1 ? candidates.first : nil)
+            }
+            if notice == .selectMeter, meter != nil || candidates.isEmpty { notice = nil }
+            if notice == nil, meter == nil && candidates.count > 1 { notice = .selectMeter }
+        }
+        var result = WidgetSnapshot(lineLabel: line.map(label), meter: meter, updatedAt: updatedAt,
+                                    issue: notice, expiresAt: session?.expiresAt, lineID: displayedID,
+                                    sms: isRoaming ? regional?.sms : record?.sms,
+                                    calls: isRoaming ? regional?.calls : record?.calls, roaming: regional)
+        if !isRoaming, let meter = result.meter, meter.limitGB == nil,
            let limit = fallbackLimitGB, limit.isFinite, limit > 0 {
             result.meter = UsageMeter(id: meter.id, title: meter.title, usedGB: meter.usedGB, limitGB: limit)
         }

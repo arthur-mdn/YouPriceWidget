@@ -161,8 +161,38 @@ final class UsageStoreTests: XCTestCase {
         XCTAssertEqual(updated.snapshot.calls, voice)
         let selected = next.choose(meterID: europe.id)
         XCTAssertEqual(selected.snapshot.meter, europe)
-        XCTAssertEqual(selected.snapshot.calls, voice)
+        XCTAssertNil(selected.snapshot.calls)
+        XCTAssertEqual(selected.widgetSnapshot(fallbackLimitGB: nil, zone: .france).calls, voice)
         XCTAssertNil(selected.issue)
+    }
+
+    func testRoamingSelectionSurvivesAReportWithoutInternet() async throws {
+        try seed()
+        let both = store(StubAPI(lines: { _ in [firstLine] }, usage: { _ in
+            UsageReport(meters: [france, europe], sms: texts, calls: voice)
+        }))
+        _ = await both.refresh(now: now)
+        _ = both.choose(meterID: europe.id)
+        let abroad = CommunicationMeter(used: 3, quota: .limited(20))
+        let partial = store(StubAPI(lines: { _ in [firstLine] }, usage: { _ in
+            UsageReport(meters: [], sms: texts, calls: voice, roaming: .init(sms: abroad))
+        }))
+        let state = await partial.refresh(now: now.addingTimeInterval(60))
+        XCTAssertEqual(state.snapshot.sms, abroad)
+        XCTAssertNil(state.snapshot.calls)
+        XCTAssertEqual(state.widgetSnapshot(fallbackLimitGB: nil, zone: .france).calls, voice)
+        let reconnected = await partial.connect(try PortalSession(token: "renewed"))
+        XCTAssertEqual(reconnected.snapshot.sms, abroad)
+        XCTAssertNil(reconnected.snapshot.meter)
+    }
+
+    func testFirstReportWithOnlyRoamingCallsShowsThem() async throws {
+        let sut = store(StubAPI(lines: { _ in [firstLine] }, usage: { _ in
+            UsageReport(meters: [], roaming: .init(calls: voice))
+        }))
+        let state = await sut.connect(try PortalSession(token: "fixture"))
+        XCTAssertEqual(state.snapshot.calls, voice)
+        XCTAssertNil(state.widgetSnapshot(fallbackLimitGB: nil, zone: .france).calls)
     }
 
     func testCommunicationOnlyReportClearsMissingValuesAndPreservesZonePreference() async throws {
@@ -376,7 +406,8 @@ final class UsageStoreTests: XCTestCase {
     func testParallelWidgetRefreshesMergeReadingsAndKeepIndependentCaches() async throws {
         let ids = try seedWidgets()
         let sut = store(StubAPI(lines: { _ in [firstLine, otherLine] }, usage: { line in
-            line == firstLine ? UsageReport(meters: [france], sms: texts) : UsageReport(meters: [europe], calls: voice)
+            line == firstLine ? UsageReport(meters: [france], sms: texts)
+                : UsageReport(meters: [europe], roaming: .init(calls: voice))
         }))
         let start = now
         async let first = sut.refresh(automatic: true, now: start, lineID: ids.first)
@@ -500,6 +531,101 @@ final class UsageStoreTests: XCTestCase {
         state.expire()
         XCTAssertEqual(state.snapshot.actionURL.absoluteString, "maconso-yp://login?line=\(uuid.uuidString)")
         XCTAssertNil(state.viewing(otherLine).snapshot.actionURL.query)
+    }
+
+    func testWidgetZoneOverridesAreIndependentOfAppChoiceAcrossReconnection() async throws {
+        try seed()
+        let abroad = RoamingUsage(limitGB: 10, sms: .init(used: 0, quota: .limited(50)),
+                                  calls: .init(used: 90, quota: .unlimited))
+        let sut = store(StubAPI(lines: { _ in [firstLine] }, usage: { _ in
+            UsageReport(meters: [france, europe], sms: texts, calls: voice, roaming: abroad)
+        }))
+        let initial = await sut.refresh(now: now)
+        let regional = initial.widgetSnapshot(fallbackLimitGB: nil, zone: .europeDOM)
+        XCTAssertEqual(regional.meter, europe)
+        XCTAssertEqual(regional.sms, abroad.sms)
+        XCTAssertEqual(regional.calls, abroad.calls)
+        XCTAssertEqual(sut.load().snapshot.meter, france)
+
+        let choice = sut.choose(zone: .europeDOM)
+        XCTAssertEqual(choice.widgetSnapshot(fallbackLimitGB: nil, zone: .app), regional)
+        let encoded = try JSONEncoder().encode(choice)
+        let restored = try JSONDecoder().decode(UsageState.self, from: encoded)
+        XCTAssertEqual(restored.snapshot, regional)
+        let reconnected = await sut.connect(try PortalSession(token: "new-session"))
+        let domestic = reconnected.widgetSnapshot(fallbackLimitGB: nil, zone: .france)
+        XCTAssertEqual(domestic.meter, france)
+        XCTAssertEqual(domestic.sms, texts)
+        XCTAssertEqual(domestic.calls, voice)
+        XCTAssertNil(domestic.roaming)
+        XCTAssertEqual(sut.load().snapshot.meter, europe)
+        XCTAssertEqual(sut.choose(meterID: france.id).snapshot, domestic)
+    }
+
+    func testMissingRoamingReadingsKeepOnlyCurrentQuotasAndNeverBorrowDomesticUsage() async throws {
+        try seed()
+        let data = UsageMeter(id: "ue", title: "Europe", usedGB: 1.5, limitGB: nil)
+        let sut = store(StubAPI(lines: { _ in [firstLine] }, usage: { _ in
+            UsageReport(meters: [france, data], sms: texts, calls: voice,
+                        roaming: .init(sms: .init(used: 0, quota: .unlimited),
+                                       calls: .init(used: 60, quota: .limited(3600))))
+        }))
+        _ = sut.choose(zone: .europeDOM)
+        let full = await sut.refresh(now: now)
+        let widget = full.widgetSnapshot(fallbackLimitGB: 100, zone: .europeDOM)
+        XCTAssertEqual(widget.meter, data)
+        XCTAssertEqual(widget.sms?.used, 0)
+        XCTAssertEqual(widget.calls?.quota, .limited(3600))
+
+        let quotas = RoamingUsage(limitGB: 18, smsQuota: .limited(100), callsQuota: .unlimited)
+        let partial = store(StubAPI(lines: { _ in [firstLine] }, usage: { _ in
+            UsageReport(meters: [france], sms: texts, calls: voice, roaming: quotas)
+        }))
+        let updated = await partial.refresh(now: now.addingTimeInterval(60))
+        XCTAssertEqual(updated.snapshot.roaming, quotas)
+        XCTAssertTrue(updated.snapshot.hasReadings)
+        XCTAssertNil(updated.snapshot.meter)
+        XCTAssertNil(updated.snapshot.sms)
+        XCTAssertNil(updated.snapshot.calls)
+
+        let domesticOnly = store(StubAPI(lines: { _ in [firstLine] }, usage: { _ in
+            UsageReport(meters: [france], sms: texts, calls: voice)
+        }))
+        let missing = await domesticOnly.refresh(now: now.addingTimeInterval(120))
+        XCTAssertEqual(missing.snapshot.roaming, RoamingUsage())
+        XCTAssertNil(missing.snapshot.meter)
+        XCTAssertNil(missing.snapshot.sms)
+        XCTAssertNil(missing.snapshot.calls)
+        XCTAssertEqual(missing.widgetSnapshot(fallbackLimitGB: nil, zone: .france).calls, voice)
+    }
+
+    @MainActor
+    func testWidgetDeepLinkOpensTemporaryZoneAndCounterOnPinnedLine() async throws {
+        let ids = try seedWidgets()
+        let calls = CommunicationMeter(used: 45, quota: .limited(600))
+        let sut = store(StubAPI(lines: { _ in [firstLine, otherLine] }, usage: { _ in
+            UsageReport(meters: [france, europe], calls: voice, roaming: .init(calls: calls))
+        }))
+        let pinned = sut.choose(zone: .france, lineID: ids.second)
+        let model = DashboardModel(store: sut)
+        for invalid in ["zone=invalid", "zone=france&zone=europeDOM"] {
+            model.open(try XCTUnwrap(URL(string: "maconso-yp://refresh?" + invalid)))
+            XCTAssertFalse(model.busy)
+            XCTAssertEqual(model.widgetZone, .app)
+        }
+        XCTAssertEqual(pinned.snapshot.actionURL(for: .internet, zone: .app), pinned.snapshot.actionURL)
+        model.open(pinned.snapshot.actionURL(for: .calls, zone: .europeDOM))
+        for _ in 0..<100 where model.busy { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertNil(model.sheet)
+        XCTAssertEqual(model.state.line, otherLine)
+        XCTAssertEqual(model.preview, .calls)
+        XCTAssertEqual(model.widgetZone, .europeDOM)
+        XCTAssertEqual(model.snapshot.calls, calls)
+        XCTAssertEqual(sut.load().viewing(ids.second).record?.preferredZone, .france)
+        XCTAssertEqual(sut.load().viewing(ids.second).snapshot.calls, voice)
+        model.showDefaultLine()
+        XCTAssertEqual(model.widgetZone, .app)
+        XCTAssertEqual(model.state.line, firstLine)
     }
 
     func testManualLimitIsOnlyAWidgetFallbackAndNeverChangesStoredData() async throws {
