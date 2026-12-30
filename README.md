@@ -29,6 +29,8 @@ Comparer les Go affichés, le territoire et la ligne avec le suivi YouPrice. Ne 
 
 ## Utilisation
 
+- **Reconnexion**. À l’ouverture du formulaire, l’app place le curseur dans « Adresse mail » si le champ est disponible et que vous n’avez pas commencé à interagir avec la page. Avec VoiceOver, la sélection reste manuelle. Si le clavier reste fermé, toucher le champ. La touche « Suivant » passe au mot de passe. Le formulaire s’adapte à la place disponible et reste défilable.
+- **Remplissage automatique d’iOS**. Toucher la clé « Mots de passe » au-dessus du clavier. Un compte proposé dans Safari peut ne pas apparaître directement dans l’app. Si nécessaire, choisir « Autres mots de passe » et rechercher « YouPrice ». Valider avec Face ID ou Touch ID si iOS le demande, puis toucher « Se connecter ». Le bouton **?** donne accès à l’aide et aux réglages. L’app ne conserve aucune copie du mot de passe.
 - **Actualiser** demande un nouveau relevé. Toucher le widget ouvre l’app et déclenche la lecture ou la reconnexion selon la session. iOS garde la main sur le calendrier des actualisations automatiques. Le widget demande un passage après 30 minutes pendant une session active. Chaque ligne dispose d’un cache de 15 minutes pour les actualisations automatiques.
 - **Ligne par défaut** pilote les widgets laissés sur **Ligne de l’app**. Toucher un widget configuré ouvre sa ligne sans modifier la ligne par défaut. Le réglage **Compteur** s’applique à une seule ligne et à tous les widgets qui la suivent. Une nouvelle ligne épinglée commence sur le compteur national s’il est identifiable sans ambiguïté.
 - **Jauge** se règle séparément pour chaque widget, même si plusieurs suivent la même ligne. En cas de dépassement, la jauge de consommation reste pleine et celle du volume restant reste vide. Le solde indique alors les Go de dépassement.
@@ -54,7 +56,7 @@ L’intégration repose sur les appels observés dans le code public du portail.
 
 ## Vérification et maintenance
 
-Le schéma partagé inclut les tests XCTest. **⌘U** exécute les tests locaux, avec des relevés fictifs et une entrée isolée du trousseau. Un test réseau facultatif ouvre le formulaire public sans le remplir. Lancer la commande suivante avec un simulateur installé sur le Mac pour l’inclure.
+Le schéma partagé inclut les tests XCTest. **⌘U** exécute les tests locaux, avec des relevés fictifs et une entrée isolée du trousseau. Deux tests réseau facultatifs ouvrent le formulaire public sans le remplir. Ils vérifient le focus, le clavier et la visibilité des deux champs et du bouton, y compris avec 240 points de hauteur. Lancer la commande suivante avec le clavier logiciel du simulateur activé pour les inclure.
 
 ```sh
 xcodebuild -project YouPriceWidget.xcodeproj -scheme YouPriceWidget \

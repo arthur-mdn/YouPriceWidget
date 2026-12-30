@@ -305,14 +305,120 @@ final class IntegrationTests: XCTestCase {
             Array.from(document.querySelectorAll('input'), field => field.autocomplete)
             """)
         XCTAssertEqual(initial as? [String], ["username", "current-password", "off"])
+        let form = try await view.evaluateJavaScript("""
+            const [account, password] = document.querySelectorAll('header.login input');
+            account.type === 'email' && account.inputMode === 'email' &&
+              account.autocapitalize === 'none' && account.spellcheck === false &&
+              !!account.id && !!password.id && account.id !== password.id &&
+              !account.name && !password.name && account.form.autocomplete === 'on'
+            """)
+        XCTAssertEqual(form as? Bool, true)
 
         _ = try await view.evaluateJavaScript("""
+            password.type = 'text';
             document.querySelector('header.login').insertAdjacentHTML('beforeend',
               '<form class="auth-code-form"><input type="text" name="codeConfirmation"></form>');
             true
             """)
         let code = try await view.evaluateJavaScript("document.querySelector('[name=codeConfirmation]').autocomplete")
         XCTAssertEqual(code as? String, "one-time-code")
+        let revealed = try await view.evaluateJavaScript("password.type")
+        XCTAssertEqual(revealed as? String, "text")
+    }
+
+    @MainActor
+    func testAutoFillIgnoresPasswordResetAndNonLoginPages() async throws {
+        let view = loginWebView()
+        view.loadHTMLString("""
+            <!doctype html>
+            <header class="login"><form>
+              <input type="text" formcontrolname="username">
+              <input type="password" formcontrolname="password" autocomplete="new-password">
+              <input type="password" formcontrolname="password_cnfrm">
+            </form></header>
+            """, baseURL: LoginPolicy.loginURL)
+        for _ in 0..<100 {
+            try await Task.sleep(for: .milliseconds(50))
+            if !view.isLoading { break }
+        }
+        let attributes = "Array.from(document.querySelectorAll('input'), field => field.autocomplete)"
+        let before = try await view.evaluateJavaScript(attributes)
+        XCTAssertEqual(before as? [String], ["", "new-password", ""])
+        _ = try await view.evaluateJavaScript("""
+            history.replaceState(null, '', '/autre-page');
+            document.querySelector('[formcontrolname="password_cnfrm"]').remove();
+            true
+            """)
+        let after = try await view.evaluateJavaScript(attributes)
+        XCTAssertEqual(after as? [String], ["", "new-password"])
+    }
+
+    @MainActor
+    private func visibleLoginPage() async throws -> WKWebView {
+        let view = loginWebView(frame: CGRect(x: 0, y: 80, width: 375, height: 360))
+        let window = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.keyWindow)
+        window.addSubview(view)
+        view.loadHTMLString("""
+            <!doctype html>
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <header class="login"><div class="content login"></div></header>
+            <template><form>
+              <input type="text" formcontrolname="username" placeholder="Adresse mail">
+              <input type="password" formcontrolname="password" placeholder="Mot de passe">
+              <button type="submit">Se connecter</button>
+            </form></template>
+            <script>
+              function showForm() {
+                document.querySelector('.content.login').append(document.querySelector('template').content);
+              }
+            </script>
+            """, baseURL: LoginPolicy.loginURL)
+        for _ in 0..<100 {
+            try await Task.sleep(for: .milliseconds(50))
+            if !view.isLoading { break }
+        }
+        return view
+    }
+
+    @MainActor
+    func testLoginFocusWaitsForFormAndDoesNotReopenKeyboardAfterBlur() async throws {
+        let view = try await visibleLoginPage()
+        defer { view.removeFromSuperview() }
+        let waiting = try await view.evaluateJavaScript(LoginPolicy.focusLogin, in: nil, contentWorld: .defaultClient)
+        XCTAssertEqual(waiting as? Bool, false)
+        _ = try await view.evaluateJavaScript("showForm(); true")
+        let ready = try await view.evaluateJavaScript(LoginPolicy.focusLogin, in: nil, contentWorld: .defaultClient)
+        XCTAssertEqual(ready as? Bool, true)
+        let focused = try await view.evaluateJavaScript("document.activeElement.getAttribute('formcontrolname')")
+        XCTAssertEqual(focused as? String, "username")
+        let next = try await view.evaluateJavaScript("""
+            const event = new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true});
+            const account = document.activeElement;
+            account.enterKeyHint === 'next' && !account.dispatchEvent(event) &&
+              document.activeElement.getAttribute('formcontrolname') === 'password'
+            """)
+        XCTAssertEqual(next as? Bool, true)
+        _ = try await view.evaluateJavaScript("document.activeElement.blur(); true")
+        _ = try await view.evaluateJavaScript(LoginPolicy.focusLogin, in: nil, contentWorld: .defaultClient)
+        let dismissed = try await view.evaluateJavaScript("document.activeElement === document.body")
+        XCTAssertEqual(dismissed as? Bool, true)
+    }
+
+    @MainActor
+    func testLoginFocusRespectsInteractionConfirmationAndNavigation() async throws {
+        for scenario in [
+            "const password = document.querySelector('input[type=password]'); password.focus(); password.blur()",
+            "document.querySelector('header.login').insertAdjacentHTML('beforeend', '<form class=auth-code-form><input name=codeConfirmation></form>')",
+            "history.replaceState(null, '', '/autre-page')"
+        ] {
+            let view = try await visibleLoginPage()
+            defer { view.removeFromSuperview() }
+            _ = try await view.evaluateJavaScript("showForm(); \(scenario); true")
+            let done = try await view.evaluateJavaScript(LoginPolicy.focusLogin, in: nil, contentWorld: .defaultClient)
+            XCTAssertEqual(done as? Bool, true, scenario)
+            let untouched = try await view.evaluateJavaScript("document.activeElement === document.body")
+            XCTAssertEqual(untouched as? Bool, true, scenario)
+        }
     }
 
     @MainActor
