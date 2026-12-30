@@ -123,11 +123,20 @@ struct DashboardContent: View {
         let gap: CGFloat = landscape ? 16 : 32
         let columnWidth = (size.width - 2 * margin - gap) / 2
         let wide = columnWidth >= 272 && !typeSize.isAccessibilitySize && (signedOut || snapshot.hasReadings)
-        let short = size.height < 700
+        let short = size.height < 700 || (signedOut && size.height < 790)
         VStack(alignment: .leading, spacing: short ? 10 : 22) {
             HStack(spacing: 10) {
-                AppHeading()
-                Spacer()
+                AppHeading(demo: state.isDemo)
+                Spacer(minLength: 0)
+                if state.isDemo {
+                    Button("Quitter", action: model.leaveDemo)
+                        .font(.subheadline.bold())
+                        .accessibilityLabel("Quitter la démonstration")
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 44)
+                        .background(accent.opacity(0.10), in: Capsule())
+                        .disabled(model.busy)
+                }
                 Button { model.sheet = .about } label: {
                     Image(systemName: "info.circle")
                         .font(.title2.weight(.medium)).frame(width: 44, height: 44)
@@ -155,12 +164,14 @@ struct DashboardContent: View {
                 }
                 .frame(maxHeight: .infinity)
             } else if signedOut {
-                Spacer(minLength: 0)
-                introduction
-                Spacer(minLength: 0)
-                PreviewGallery(format: $format)
-                Spacer(minLength: 0)
-                signIn
+                VStack(alignment: .leading, spacing: 0) {
+                    Spacer(minLength: 0)
+                    introduction
+                    Spacer(minLength: 10)
+                    PreviewGallery(format: $format)
+                    Spacer(minLength: 10)
+                    signIn
+                }
             } else {
                 if snapshot.hasReadings { preview(snapshot) }
                 details(snapshot, wide: false)
@@ -182,7 +193,7 @@ struct DashboardContent: View {
                 Text("Votre forfait,")
                 Text("en un coup d’œil.").foregroundStyle(accent)
             }
-            .font(.system(size.height < 500 ? .title : .largeTitle, design: .rounded, weight: .bold))
+            .font(.system(size.height < 700 ? .title : .largeTitle, design: .rounded, weight: .bold))
             .accessibilityElement(children: .combine)
             Text("Suivez Internet, vos SMS et vos appels sur l’écran d’accueil ou l’écran verrouillé.")
                 .foregroundStyle(Palette.caption(scheme))
@@ -191,8 +202,16 @@ struct DashboardContent: View {
     }
 
     private var signIn: some View {
-        VStack(spacing: 15) {
+        VStack(spacing: 6) {
             primaryButton("Se connecter à YouPrice", icon: "arrow.up.right")
+            Button(action: model.startDemo) {
+                Label("Essayer sans compte", systemImage: "play.circle")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .disabled(model.busy)
+            .accessibilityHint("Deux lignes fictives, sans connexion à YouPrice.")
             Label {
                 Text("Connexion directe à YouPrice.\nVotre session reste sur cet iPhone.")
                     .fixedSize(horizontal: false, vertical: true)
@@ -229,7 +248,7 @@ struct DashboardContent: View {
                 Text(issue.explanation).font(.subheadline).foregroundStyle(Palette.caption(scheme))
             }.fixedSize(horizontal: false, vertical: true)
         }
-        if state.session != nil && !state.lines.isEmpty && state.issue != .lineUnavailable {
+        if state.canBrowse && !state.lines.isEmpty && state.issue != .lineUnavailable {
             VStack(spacing: 0) {
                 if state.displayedID != nil || (model.widgetZone != .app && state.line != nil) {
                     HStack {
@@ -262,7 +281,7 @@ struct DashboardContent: View {
         }
         if let date = state.updatedAt {
             VStack(alignment: .leading, spacing: 5) {
-                Text("Dernier relevé").font(.subheadline.bold())
+                Text(state.isDemo ? "Dernier relevé fictif" : "Dernier relevé").font(.subheadline.bold())
                 Text(date.formatted(.dateTime.locale(Locale(identifier: "fr_FR")).day().month(.wide).year().hour().minute()))
                     .foregroundStyle(Palette.caption(scheme)).font(.subheadline)
             }

@@ -69,6 +69,8 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
     // Non-nil only when this snapshot is scoped to the shared EU/DOM allowance.
     var roaming: RoamingUsage?
 
+    var isDemo: Bool { lineLabel.map(UsageState.demoLines.contains) ?? false }
+
     var hasReadings: Bool { meter != nil || sms != nil || calls != nil || (roaming != nil && updatedAt != nil) }
 
     static let signedOut = WidgetSnapshot(issue: .signedOut)
@@ -161,6 +163,9 @@ struct LineRecord: Codable, Sendable {
 struct UsageState: Codable, Sendable {
     var revision = UUID()
     var session: PortalSession?
+    var demoStep: Int?
+    var isDemo: Bool { demoStep != nil && session == nil }
+    var canBrowse: Bool { session != nil || isDemo }
     var lines: [String]
     var appLine: String?
     var records: [String: LineRecord] = [:]
@@ -175,7 +180,7 @@ struct UsageState: Codable, Sendable {
     var needsMigration = false
 
     enum CodingKeys: String, CodingKey {
-        case revision, session, lines, appLine, records, accountIssue, discoveryAttempt, rateLimitedAt, pendingAppKey
+        case revision, session, demoStep, lines, appLine, records, accountIssue, discoveryAttempt, rateLimitedAt, pendingAppKey
     }
 
     private enum LegacyKeys: String, CodingKey {
@@ -208,6 +213,7 @@ struct UsageState: Codable, Sendable {
         let lines = try c.decode([String].self, forKey: .lines)
         if c.contains(.records) {
             self.init(session: session, lines: lines)
+            demoStep = try c.decodeIfPresent(Int.self, forKey: .demoStep)
             appLine = try c.decodeIfPresent(String.self, forKey: .appLine)
             records = try c.decode([String: LineRecord].self, forKey: .records)
             accountIssue = try c.decodeIfPresent(PortalError.self, forKey: .accountIssue)
@@ -260,6 +266,7 @@ struct UsageState: Codable, Sendable {
     }
 
     func reconnecting(_ newSession: PortalSession) -> Self {
+        if isDemo { return Self(session: newSession) }
         // Keep only preferences, hidden until the portal revalidates the numbers.
         // A temporary network error during sign-in must not orphan existing widgets.
         var fresh = Self(session: newSession)
@@ -311,6 +318,7 @@ struct UsageState: Codable, Sendable {
     }
 
     func label(for number: String) -> String {
+        if isDemo { return number }
         if let alias = lineAlias(for: number) { return alias }
         let collision = lines.contains { $0 != number && $0.suffix(4) == number.suffix(4) }
         let pairs = Self.digitPairs(String(number.suffix(collision ? 6 : 4)))
@@ -345,5 +353,42 @@ struct UsageState: Codable, Sendable {
             result.meter = UsageMeter(id: meter.id, title: meter.title, usedGB: meter.usedGB, limitGB: limit)
         }
         return result
+    }
+}
+
+// Non-numeric line names cannot collide with real subscriber numbers.
+// Each demo gets fresh record IDs, just like a newly connected account.
+extension UsageState {
+    static let demoLines = ["Démo 1", "Démo 2"]
+
+    static func demo(at date: Date) -> Self {
+        var state = Self(lines: demoLines, line: demoLines.first)
+        state.simulate(step: 0, at: date)
+        return state
+    }
+
+    mutating func simulate(step: Int, at date: Date) {
+        demoStep = step
+        for (index, line) in Self.demoLines.enumerated() {
+            let first = index == 0
+            let roamingLimit = first ? 18.0 : 5.0
+            let report = UsageReport(
+                meters: [
+                    UsageMeter(id: "fr", title: "France",
+                               usedGB: (first ? 32.4 : 0.675) + Double(step) * 0.3,
+                               limitGB: first ? 100 : 20),
+                    UsageMeter(id: "ue", title: "UE et DOM",
+                               usedGB: (first ? 2.4 : 0.125) + Double(step) * 0.1,
+                               limitGB: roamingLimit)
+                ],
+                sms: .init(used: (first ? 124 : 37) + 2 * step, quota: first ? .unlimited : .limited(200)),
+                calls: .init(used: ((first ? 83 : 26) + step) * 60, quota: first ? .limited(7200) : .unlimited),
+                roaming: .init(limitGB: roamingLimit,
+                               sms: .init(used: (first ? 15 : 4) + step, quota: .unlimited),
+                               calls: .init(used: ((first ? 8 : 3) + step) * 60, quota: .limited(3600))))
+            let key = Self.key(line)
+            records[key]?.receive(report, at: date, preferDomestic: true)
+            records[key]?.attemptedAt = date
+        }
     }
 }

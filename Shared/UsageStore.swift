@@ -36,6 +36,16 @@ struct UsageStore: Sendable {
         } catch { return failure(error) }
     }
 
+    func startDemo(now: Date = .now) -> UsageState {
+        do {
+            // Never replace a stored account, even if the welcome screen is stale.
+            if let current = try vault.read() { return current }
+            let state = UsageState.demo(at: now)
+            try vault.replace(with: state)
+            return state
+        } catch { return failure(error) }
+    }
+
     func connect(_ session: PortalSession, lineID: String? = nil) async -> UsageState {
         let previous = load()
         do {
@@ -53,21 +63,22 @@ struct UsageStore: Sendable {
 
     func choose(line: String) async -> UsageState {
         let state = load()
-        guard let session = state.session, state.lines.contains(line) else { return state }
-        let selected = change(session) { current in
+        guard state.canBrowse, state.lines.contains(line) else { return state }
+        let selected = change(state) { current in
             guard current.lines.contains(line) else { return }
             current.appLine = line
             current.accountIssue = nil
         }
         guard selected.line == line else { return selected }
+        if selected.isDemo { return selected }
         return await refresh()
     }
 
     func choose(meterID: String, lineID: String? = nil) -> UsageState {
         let state = load().viewing(lineID)
-        guard let session = state.session, let line = state.line else { return state }
+        guard state.canBrowse, let line = state.line else { return state }
         let key = UsageState.key(line)
-        return change(session) { current in
+        return change(state) { current in
             guard var record = current.records[key], let meter = record.meters.first(where: { $0.id == meterID })
             else { return }
             record.meterID = meterID
@@ -81,15 +92,25 @@ struct UsageStore: Sendable {
     // A region can be selected before the first billable usage appears in the report.
     func choose(zone: UsageZone, lineID: String? = nil) -> UsageState {
         let state = load().viewing(lineID)
-        guard let session = state.session, let line = state.line else { return state }
+        guard state.canBrowse, let line = state.line else { return state }
         let key = UsageState.key(line)
-        return change(session) { current in
+        return change(state) { current in
             current.records[key]?.preferredZone = zone == .app ? nil : zone
         }.viewing(lineID)
     }
 
     func refresh(automatic: Bool = false, now: Date = .now, lineID: String? = nil) async -> UsageState {
         let state = load(now: now).viewing(lineID)
+        if state.isDemo {
+            guard state.line != nil else { return state }
+            if automatic, let last = state.updatedAt, now.timeIntervalSince(last) < 900 { return state }
+            return change(state) { current in
+                guard let step = current.demoStep else { return }
+                // One refresh advances both lines, even when several widgets request it.
+                if automatic, current.demoStep != state.demoStep { return }
+                current.simulate(step: step >= 28 ? 0 : step + 1, at: now)
+            }.viewing(lineID)
+        }
         guard let session = state.session else { return state }
         // Calls and SMS can refresh while the Internet zone is still undecided.
         if state.issue == .selectLine || (state.issue == .lineUnavailable && !state.lines.isEmpty) {
@@ -108,7 +129,7 @@ struct UsageStore: Sendable {
         do {
             let active = try await api.activeLines(session: session)
             try Task.checkCancellation()
-            let verified = change(session) { current in
+            let verified = change(state) { current in
                 if let newer = current.discoveryAttempt, newer > now { return }
                 current.applyLines(active)
                 current.discoveryAttempt = now
@@ -119,7 +140,7 @@ struct UsageStore: Sendable {
             let report = try await api.report(line: number, session: session)
             guard !report.isEmpty else { throw PortalError.invalidResponse }
             let key = UsageState.key(number)
-            return change(session) { current in
+            return change(state) { current in
                 guard var record = current.records[key], record.id == recordID,
                       (record.attemptedAt ?? .distantPast) <= now else { return }
                 record.receive(report, at: now, preferDomestic: lineID != nil)
@@ -129,7 +150,7 @@ struct UsageStore: Sendable {
         } catch {
             if Task.isCancelled { return load().viewing(lineID) }
             let issue = error as? PortalError ?? .unavailable
-            return change(session) { current in
+            return change(state) { current in
                 if issue == .expired { current.expire(); return }
                 if issue == .rateLimited { current.rateLimitedAt = now }
                 if let target {
@@ -148,11 +169,16 @@ struct UsageStore: Sendable {
 
     // Concurrent widget requests can finish in either order. Merge only the affected
     // line into the latest revision, without reviving a signed-out or replaced session.
-    private func change(_ session: PortalSession, apply: (inout UsageState) -> Void) -> UsageState {
+    private func change(_ expected: UsageState, apply: (inout UsageState) -> Void) -> UsageState {
         do {
             for _ in 0..<5 {
                 guard var state = try vault.read() else { return UsageState(issue: .signedOut) }
-                guard state.session?.token == session.token else { return state }
+                if expected.isDemo {
+                    guard state.isDemo, let id = expected.record?.id,
+                          state.viewing(id).line != nil else { return state }
+                } else {
+                    guard let session = expected.session, state.session?.token == session.token else { return state }
+                }
                 apply(&state)
                 if try save(&state) { return state }
             }

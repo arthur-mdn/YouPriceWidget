@@ -42,7 +42,7 @@ final class DashboardModel: ObservableObject {
         #endif
         let lineID = state.displayedID
         state = store.load().viewing(lineID)
-        if state.session != nil { run { await self.store.refresh(automatic: true, lineID: lineID) } }
+        if state.canBrowse { run { await self.store.refresh(automatic: true, lineID: lineID) } }
     }
 
     func checkExpiry() async {
@@ -133,6 +133,20 @@ final class DashboardModel: ObservableObject {
         sheet = nil
         widgetZone = .app
         publish(store.choose(zone: zone, lineID: state.record?.id).viewing(state.displayedID))
+    }
+
+    func startDemo() {
+        guard !busy, state.issue == .signedOut else { return }
+        preview = .internet
+        widgetZone = .app
+        publish(store.startDemo())
+    }
+
+    func leaveDemo() {
+        guard !busy, state.isDemo else { return }
+        preview = .internet
+        widgetZone = .app
+        publish(store.disconnect())
     }
 
     func signOut() {

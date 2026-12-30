@@ -86,6 +86,13 @@ final class UsageStoreTests: XCTestCase {
         check(382, 644, name: "Accueil-ferme")
         check(594, 432, name: "Accueil-paysage")
         check(867, 635, name: "Accueil-ouvert")
+        check(390, 763, name: "Accueil-demo")
+        model.startDemo()
+        XCTAssertTrue(model.state.isDemo)
+        check(390, 763, name: "Demo")
+        check(382, 644, name: "Demo-court", scheme: .dark)
+        model.leaveDemo()
+        XCTAssertEqual(model.state.issue, .signedOut)
         try seed()
         model.showDefaultLine()
         XCTAssertTrue(model.snapshot.hasReadings)
@@ -94,6 +101,76 @@ final class UsageStoreTests: XCTestCase {
         check(594, 432, name: "Suivi-ferme-paysage")
         check(360, 592, name: "Suivi-partage")
         check(640, 348, name: "Suivi-paysage")
+    }
+
+    func testDemoWorksOfflineAcrossAppAndWidgets() async throws {
+        let app = store()
+        let demo = app.startDemo(now: now)
+        XCTAssertNil(demo.session)
+        XCTAssertTrue(demo.snapshot.isDemo)
+        XCTAssertEqual(demo.snapshot.meter?.usedGB, 32.4)
+        let widget = store() // Shares only the vault. StubAPI fails the test on any request.
+        let lines = widget.lineChoices()
+        XCTAssertEqual(lines.map(\.label), ["Démo 1", "Démo 2"])
+        let pinned = try XCTUnwrap(lines.last?.id)
+        let restored = try JSONDecoder().decode(UsageState.self, from: JSONEncoder().encode(demo))
+        XCTAssertTrue(restored.isDemo)
+        vault.replace(with: restored)
+        let automatic = await widget.refresh(automatic: true, now: now, lineID: pinned)
+        XCTAssertEqual(automatic.snapshot.meter?.usedGB, 0.675)
+        let eu = automatic.widgetSnapshot(fallbackLimitGB: nil, zone: .europeDOM)
+        XCTAssertEqual(eu.meter?.limitGB, 5)
+        XCTAssertEqual(eu.sms?.used, 4)
+        XCTAssertEqual(eu.calls?.used, 180)
+        XCTAssertTrue(eu.actionURL(for: .all, zone: .europeDOM).absoluteString.contains(pinned))
+        let chosen = await app.choose(line: "Démo 2")
+        let meter = try XCTUnwrap(chosen.meters.first(where: { $0.isRoaming }))
+        XCTAssertEqual(app.choose(meterID: meter.id).snapshot, chosen.widgetSnapshot(fallbackLimitGB: nil, zone: .europeDOM))
+        let updated = await app.refresh(now: now.addingTimeInterval(1))
+        XCTAssertNotEqual(updated.snapshot.meter, eu.meter)
+        XCTAssertEqual(updated.snapshot.sms?.used, 5)
+        XCTAssertEqual(updated.snapshot.calls?.used, 240)
+        XCTAssertEqual(widget.load().snapshot, updated.snapshot)
+        let later = await widget.refresh(automatic: true, now: now.addingTimeInterval(1800), lineID: pinned)
+        XCTAssertEqual(later.snapshot.sms?.used, 6)
+        XCTAssertEqual(later.snapshot.lineID, pinned)
+        XCTAssertEqual(app.disconnect().issue, .signedOut)
+        XCTAssertNil(widget.load().snapshot.meter)
+        XCTAssertEqual(app.startDemo().viewing(pinned).issue, .lineUnavailable)
+    }
+
+    @MainActor
+    func testDemoWidgetLinkUsesSharedStorageWithoutLogin() async throws {
+        let service = "test.demo." + UUID().uuidString
+        let group = KeychainVault.shared.accessGroup
+        let appVault = KeychainVault(service: service, accessGroup: group)
+        defer { try? appVault.clear() }
+        let model = DashboardModel(store: UsageStore(vault: appVault, api: StubAPI()))
+        let widget = UsageStore(vault: KeychainVault(service: service, accessGroup: group), api: StubAPI())
+        model.startDemo()
+        let id = try XCTUnwrap(widget.lineChoices().last?.id)
+        let reading = await widget.refresh(automatic: true, lineID: id)
+        model.open(reading.snapshot.actionURL(for: .calls, zone: .europeDOM))
+        for _ in 0..<100 where model.busy { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertFalse(model.busy)
+        XCTAssertNil(model.sheet)
+        XCTAssertEqual(model.preview, .calls)
+        XCTAssertEqual(model.snapshot.lineID, id)
+        XCTAssertEqual(model.snapshot.calls?.used, 240)
+        XCTAssertEqual(widget.load().appLine, "Démo 1")
+        model.leaveDemo()
+        XCTAssertNil(try appVault.read())
+        XCTAssertEqual(widget.load().issue, .signedOut)
+    }
+
+    func testDemoNeverReplacesAccountOrTransfersDemoPreferences() throws {
+        try seed()
+        XCTAssertEqual(store().startDemo().session?.token, "fixture")
+        XCTAssertEqual(store().load().line, firstLine)
+        let fresh = UsageState.demo(at: now).reconnecting(try PortalSession(token: "real"))
+        XCTAssertFalse(fresh.isDemo)
+        XCTAssertTrue(fresh.records.isEmpty)
+        XCTAssertNil(fresh.pendingAppKey)
     }
 
     func testLinePickerGroupsDigitsAndPreservesThePrefix() {

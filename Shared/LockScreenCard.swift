@@ -69,7 +69,7 @@ struct LockScreenCard: View {
 
     @Environment(\.redactionReasons) private var redaction
 
-    private var zone: String { snapshot.roaming == nil ? "France" : "UE et DOM" }
+    private var zone: String { (snapshot.isDemo ? "Démo, " : "") + (snapshot.roaming == nil ? "France" : "UE et DOM") }
     private var notice: String? {
         snapshot.issue?.shortTitle ?? (snapshot.isStale(at: date) ? "À actualiser" : nil)
     }
@@ -108,6 +108,7 @@ struct LockScreenCard: View {
                 dial(reading)
                 VStack(spacing: 0) {
                     HStack(spacing: 2) {
+                        if snapshot.isDemo { Text("Démo").font(.system(size: side * 0.13, weight: .semibold)) }
                         Image(systemName: counter.icon)
                         if notice != nil || reading.over { Image(systemName: "exclamationmark.triangle.fill") }
                     }
@@ -129,7 +130,8 @@ struct LockScreenCard: View {
                 }
                 .frame(width: side * 0.77, height: side * 0.77)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(counter.title + " · " + (snapshot.roaming == nil ? "France" : "UE/DOM"))
+                    let area = snapshot.roaming == nil ? "France" : "UE/DOM"
+                    Text((snapshot.isDemo ? "Démo" : counter.title) + " · " + area)
                         .font(.system(size: side * 0.20, weight: .semibold))
                     amount(reading, size: side * 0.37)
                     if let notice {
@@ -173,6 +175,9 @@ struct LockScreenCard: View {
 
     private func overview(side: CGFloat) -> some View {
         VStack(spacing: 0) {
+            if snapshot.isDemo {
+                Text("Démo").font(.system(size: side * 0.14, weight: .semibold))
+            }
             ForEach([WidgetCounter.internet, .sms, .calls], id: \.self) { kind in
                 let reading = LockScreenReading(kind, snapshot: snapshot, mode: .used)
                 HStack(spacing: circular ? 2 : 4) {

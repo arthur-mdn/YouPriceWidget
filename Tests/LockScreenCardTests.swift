@@ -77,6 +77,12 @@ final class LockScreenCardTests: XCTestCase {
             row(roaming, .all)
         }
         try attach(previews, name: "Ecran-Verrouille")
+        let demo = UsageState.demo(at: date).snapshot
+        try attach(VStack(spacing: 18) {
+            row(demo, .internet, small: true)
+            row(demo, .calls, mode: .remaining, small: true)
+            row(demo, .all, small: true)
+        }, name: "Demo-verrouille")
 
         var expired = sample
         expired.lineLabel = "•• •• 11 22 33"

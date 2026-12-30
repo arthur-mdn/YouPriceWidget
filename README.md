@@ -2,6 +2,8 @@
 
 Application iPhone indépendante pour iOS 17 ou plus récent. Chaque widget peut suivre sa propre ligne, sa zone et son compteur. Les deux tailles proposent **Internet**, **SMS**, **Appels** et **Tous les compteurs**.
 
+**Essayer sans compte** active deux lignes fictives, partagées avec les quatre formats de widget. « Actualiser » fait évoluer localement les compteurs des deux lignes. La simulation reprend ses valeurs de départ après 29 étapes. Elle ne crée aucun jeton et ne contacte pas YouPrice. « Quitter » efface la démonstration. Un widget épinglé à une ligne fictive doit ensuite être réglé sur « Ligne de l’app » ou une nouvelle ligne.
+
 **Tous les compteurs** réunit le volume Internet, le nombre de SMS envoyés et la durée des appels sur trois lignes. Chaque ligne affiche la consommation puis le plafond. Le symbole **∞** signifie illimité. Un tiret indique une valeur absente ou ambiguë. Le numéro reste masqué.
 
 ![Les trois compteurs et les jauges individuelles avec des relevés fictifs](Docs/Compteurs-Clair.png)

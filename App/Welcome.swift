@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct AppHeading: View {
+    var demo = false
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -12,7 +13,7 @@ struct AppHeading: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text("YouPrice").font(.title2.bold())
-                Text("Suivi de ma consommation")
+                Text(demo ? "Démonstration" : "Suivi de ma consommation")
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(Palette.caption(scheme))
                     .fixedSize(horizontal: false, vertical: true)
@@ -246,6 +247,10 @@ struct AboutView: View {
                         Text("Dans « Zone », choisissez « France » ou « UE et DOM » pour les trois compteurs. « Zone de l’app » suit votre choix pour cette ligne.")
                         Text("L’UE et les DOM partagent une enveloppe Internet. Si YouPrice indique le plafond sans publier la consommation, le widget affiche le plafond seul.")
                         Text("Si le plafond Internet en France reste inconnu, renseignez « Forfait (Go) » dans les réglages du widget. Cette valeur ne vaut que pour ce widget et YouPrice reste prioritaire.")
+                    }
+                    DisclosureGroup("Mode démonstration") {
+                        Text("Depuis l’accueil, touchez « Essayer sans compte ». Les deux lignes sont fictives. Les compteurs évoluent localement avec « Actualiser », sans contacter YouPrice.")
+                        Text("Ajoutez vos widgets comme d’habitude. Touchez « Quitter » pour revenir à la connexion. Si vous avez choisi une ligne de démo dans un widget, remettez-le sur « Ligne de l’app ».")
                     }
                     DisclosureGroup("Actualisation") {
                         Text("L’heure affichée correspond à la dernière lecture du portail. YouPrice peut comptabiliser vos usages avec un décalage.")

@@ -16,7 +16,7 @@ project.build_configurations.each do |configuration|
   configuration.base_configuration_reference = signing
   configuration.build_settings.merge!(
     'CODE_SIGN_STYLE' => 'Automatic',
-    'CURRENT_PROJECT_VERSION' => '1',
+    'CURRENT_PROJECT_VERSION' => '2',
     'MARKETING_VERSION' => '1.0',
     'SDKROOT' => 'iphoneos',
     'SWIFT_STRICT_CONCURRENCY' => 'complete',
