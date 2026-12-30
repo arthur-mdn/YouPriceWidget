@@ -102,6 +102,37 @@ final class LockScreenCardTests: XCTestCase {
     }
 
     @MainActor
+    func testLockScreenPreviewGallery() throws {
+        func column(width: CGFloat, scheme: ColorScheme) -> some View {
+            VStack(spacing: 32) {
+                PreviewGallery(initialFormat: .lockScreen)
+                PreviewGallery(snapshot: .example, counter: .all, initialFormat: .lockScreen)
+            }
+            .frame(width: width)
+            .padding(24)
+            .background(Palette.canvas(scheme))
+            .clipped()
+            .fontDesign(.rounded)
+            .foregroundStyle(scheme == .dark ? Color.white : Palette.ink)
+            .tint(Palette.tint(scheme))
+            .environment(\.colorScheme, scheme)
+        }
+
+        let board = HStack(alignment: .top, spacing: 0) {
+            column(width: 342, scheme: .light)
+            column(width: 272, scheme: .dark)
+        }
+        let renderer = ImageRenderer(content: board)
+        renderer.scale = 2
+        let image = try XCTUnwrap(renderer.uiImage)
+        XCTAssertEqual(image.cgImage?.width, (390 + 320) * 2)
+        let attachment = XCTAttachment(image: image)
+        attachment.name = "Galerie-Verrouillage"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    @MainActor
     private func attach(_ content: some View, name: String) throws {
         let board = content
             .padding(24)

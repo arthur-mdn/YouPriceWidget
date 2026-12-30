@@ -22,7 +22,9 @@ Voir l’application avec des données d’exemple en [mode sombre](Docs/Accueil
 
 Le format **rond** présente la valeur au centre de la jauge. Le **rectangle** ajoute la zone et le plafond. En mode **Tous les compteurs**, le rond affiche trois valeurs et le rectangle indique aussi les quotas. Les deux formats suivent la couleur de l’écran verrouillé et n’affichent aucun numéro de téléphone.
 
-[Aperçu des deux formats avec des données fictives](Docs/Ecran-Verrouille.png)
+Dans l’app, toucher **Verrouillé** sous l’aperçu pour afficher les deux formats côte à côte. Avant la connexion, la galerie utilise des exemples. Une fois connecté, choisir **Tous**, **Internet**, **SMS** ou **Appels** pour comparer les rendus avec le relevé de la ligne et de la zone sélectionnées. Le changement d’aperçu conserve les réglages des widgets installés.
+
+[Voir la galerie en clair et en sombre](Docs/Galerie-Verrouillage.png) ou [les deux formats avec des données fictives](Docs/Ecran-Verrouille.png).
 
 1. Après la connexion dans l’app, maintenir le doigt sur l’écran verrouillé et choisir **Personnaliser**, puis l’écran verrouillé.
 2. Toucher la zone sous l’heure, chercher **YouPrice Conso** et ajouter le rond ou le rectangle.
@@ -52,7 +54,7 @@ Comparer les compteurs, les plafonds, le territoire et la ligne avec le suivi Yo
 - **Reconnexion**. À l’ouverture du formulaire, l’app place le curseur dans « Adresse mail » si le champ est disponible et que vous n’avez pas commencé à interagir avec la page. Avec VoiceOver, la sélection reste manuelle. Si le clavier reste fermé, toucher le champ. La touche « Suivant » passe au mot de passe. Le formulaire s’adapte à la place disponible et reste défilable.
 - **Remplissage automatique d’iOS**. Toucher la clé « Mots de passe » au-dessus du clavier. Un compte proposé dans Safari peut ne pas apparaître directement dans l’app. Si nécessaire, choisir « Autres mots de passe » et rechercher « YouPrice ». Valider avec Face ID ou Touch ID si iOS le demande, puis toucher « Se connecter ». Le bouton **?** donne accès à l’aide et aux réglages. L’app ne conserve aucune copie du mot de passe.
 - **Actualiser** demande un nouveau relevé. Toucher le widget ouvre l’app et déclenche la lecture ou la reconnexion selon la session. iOS garde la main sur le calendrier des actualisations automatiques. Le widget demande un passage après 30 minutes pendant une session active. Chaque ligne dispose d’un cache de 15 minutes pour les actualisations automatiques.
-- **Ligne par défaut** pilote les widgets laissés sur **Ligne de l’app**. Toucher un widget ouvre sa ligne et son compteur sans modifier la ligne par défaut. Le sélecteur de l’app permet de prévisualiser les vues. Les réglages de chaque widget se font sur l’écran d’accueil.
+- **Ligne par défaut** pilote les widgets laissés sur **Ligne de l’app**. Toucher un widget ouvre sa ligne et son compteur sans modifier la ligne par défaut. Chaque widget se règle sur l’écran où il est installé.
 - **Zone de l’app** suit la zone choisie dans l’app pour la ligne concernée. Toucher un widget configuré pour une zone fixe ouvre cette vue temporairement. **Retour à l’app** permet de retrouver la sélection habituelle.
 - **UE et DOM** regroupe les trois compteurs en itinérance. L’enveloppe Internet indiquée par YouPrice est commune aux deux territoires et fait partie du volume global. Tant que YouPrice ne publie pas la consommation, le widget affiche les plafonds connus avec un tiret, sans calculer de solde. [Voir des exemples fictifs](Docs/Compteurs-UE-DOM.png).
 - Les compteurs de France et d’itinérance restent séparés. L’app ne cumule ni les SMS avec les MMS ni les sous-totaux entre eux.

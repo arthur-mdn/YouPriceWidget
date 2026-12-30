@@ -67,7 +67,7 @@ struct Dashboard: View {
                 }
                 .font(.system(.largeTitle, design: .rounded, weight: .bold))
                 .accessibilityElement(children: .combine)
-                Text("Suivez votre consommation Internet, vos SMS et vos appels sur l’écran d’accueil.")
+                Text("Suivez Internet, vos SMS et vos appels sur l’écran d’accueil ou l’écran verrouillé.")
                     .foregroundStyle(Palette.caption(scheme))
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -96,12 +96,7 @@ struct Dashboard: View {
                         }
                     }
                     .pickerStyle(.segmented)
-                    TimelineView(.periodic(from: .now, by: 60)) { context in
-                        ConsoCard(snapshot: snapshot, date: context.date, compact: false, counter: model.preview)
-                            .frame(height: 164)
-                            .background(ConsoCard.background)
-                            .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
-                    }
+                    PreviewGallery(snapshot: snapshot, counter: model.preview)
                 }
             }
             if state.issue == .selectLine {

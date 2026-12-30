@@ -23,64 +23,176 @@ struct AppHeading: View {
     }
 }
 
+enum WidgetPreviewFormat: CaseIterable {
+    case small, medium, lockScreen
+
+    var title: String {
+        switch self {
+        case .small: "Écran d’accueil, petit widget"
+        case .medium: "Écran d’accueil, widget moyen"
+        case .lockScreen: "Écran verrouillé, rond et rectangle"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .small: "square"
+        case .medium: "rectangle"
+        case .lockScreen: "lock.fill"
+        }
+    }
+
+    var next: Self {
+        switch self {
+        case .small: .medium
+        case .medium: .lockScreen
+        case .lockScreen: .small
+        }
+    }
+}
+
 struct PreviewGallery: View {
-    @State private var compact = false
+    private let snapshot: WidgetSnapshot?
+    private let counter: WidgetCounter
+    @State private var format: WidgetPreviewFormat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
 
+    init(snapshot: WidgetSnapshot? = nil, counter: WidgetCounter = .internet,
+         initialFormat: WidgetPreviewFormat = .medium) {
+        self.snapshot = snapshot
+        self.counter = counter
+        _format = State(initialValue: initialFormat)
+    }
+
     var body: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: snapshot == nil ? 16 : 10) {
             ZStack {
-                ForEach(0..<5) { index in
-                    let opacity = (0.55 - Double(index) * 0.09) * (scheme == .dark ? 0.35 : 1)
-                    Ellipse()
-                        .stroke(Palette.sky.opacity(opacity), lineWidth: 1.25)
-                        .frame(height: CGFloat(148 + 16 * index))
-                        .scaleEffect(x: 1 + CGFloat(index) * 0.085, y: 1)
-                        .rotationEffect(.degrees(-12))
+                if snapshot == nil { waves }
+                TimelineView(.periodic(from: .now, by: 60)) { context in
+                    preview(at: context.date)
                 }
-                ConsoCard(snapshot: .example, date: .now, compact: compact, counter: compact ? .all : .internet)
-                    .frame(maxWidth: compact ? 162 : 352)
-                    .frame(height: 162)
-                    .background(ConsoCard.background)
-                    .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
-                    .shadow(color: Palette.blue.opacity(0.19), radius: 16, y: 10)
-                    .allowsHitTesting(false)
             }
-            .frame(maxWidth: .infinity, minHeight: 208)
-            .contentShape(Rectangle())
-            .onTapGesture { toggle() }
-            .accessibilityLabel("Exemple du widget")
-            .accessibilityAddTraits(.isButton)
-            .accessibilityHint("Changer la taille de l’exemple")
-            HStack {
-                Text("Exemple de widget").font(.footnote.weight(.semibold)).foregroundStyle(Palette.caption(scheme))
-                Spacer()
+            .frame(maxWidth: .infinity, minHeight: snapshot == nil ? 208 : 164)
+            .overlay {
+                // Laisser VoiceOver lire les valeurs du widget et utiliser le sélecteur en dessous.
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture { select(format.next) }
+                    .accessibilityHidden(true)
+            }
+
+            HStack(spacing: 6) {
+                Text(snapshot == nil ? "Exemples" : "Aperçu")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Palette.caption(scheme))
+                Spacer(minLength: 0)
                 HStack(spacing: 3) {
-                    sizeButton(small: true)
-                    sizeButton(small: false)
+                    ForEach(WidgetPreviewFormat.allCases, id: \.self) { option in
+                        formatButton(option)
+                    }
                 }
-                .padding(3)
+                .padding(.horizontal, 3)
                 .background(Palette.surface(scheme), in: Capsule())
             }
         }
     }
 
-    private func sizeButton(small: Bool) -> some View {
-        Button {
-            if small != compact { toggle() }
-        } label: {
-            Image(systemName: small ? "square" : "rectangle")
-                .font(.subheadline.bold()).frame(width: 45, height: 30)
-                .foregroundStyle(compact == small ? Palette.midnight : Palette.tint(scheme))
-                .background(compact == small ? Palette.blue : .clear, in: Capsule())
+    private var waves: some View {
+        ForEach(0..<5) { index in
+            let opacity = (0.55 - Double(index) * 0.09) * (scheme == .dark ? 0.35 : 1)
+            Ellipse()
+                .stroke(Palette.sky.opacity(opacity), lineWidth: 1.25)
+                .frame(height: CGFloat(148 + 16 * index))
+                .scaleEffect(x: 1 + CGFloat(index) * 0.085, y: 1)
+                .rotationEffect(.degrees(-12))
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
-        .accessibilityLabel(small ? "Petit widget" : "Widget moyen")
-        .accessibilityAddTraits(compact == small ? .isSelected : [])
     }
 
-    private func toggle() {
-        withAnimation(reduceMotion ? nil : .snappy) { compact.toggle() }
+    @ViewBuilder private func preview(at date: Date) -> some View {
+        let compact = format == .small
+        let example = snapshot == nil
+        let data = snapshot ?? .example
+        Group {
+            if format == .lockScreen {
+                LockScreenPreview(snapshot: data, date: date, counter: example ? nil : counter)
+            } else {
+                ConsoCard(snapshot: data, date: date, compact: compact,
+                          counter: example && compact ? .all : counter)
+                    .background(ConsoCard.background)
+            }
+        }
+        .frame(maxWidth: compact ? 162 : (example ? 352 : .infinity))
+        .frame(height: compact || example ? 162 : 164)
+        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .contentShape(Rectangle())
+        .shadow(color: Palette.blue.opacity(example ? 0.19 : 0), radius: 16, y: 10)
+    }
+
+    private func formatButton(_ option: WidgetPreviewFormat) -> some View {
+        let selected = format == option
+        return Button { select(option) } label: {
+            HStack(spacing: 5) {
+                Image(systemName: option.symbol)
+                if option == .lockScreen { Text("Verrouillé") }
+            }
+            .font(.subheadline.bold())
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .padding(.horizontal, option == .lockScreen ? 12 : 0)
+            .frame(minWidth: 44, minHeight: 36)
+            .foregroundStyle(selected ? Palette.midnight : Palette.tint(scheme))
+            .background(selected ? Palette.blue : .clear, in: Capsule())
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(option.title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func select(_ option: WidgetPreviewFormat) {
+        withAnimation(reduceMotion ? nil : .snappy) { format = option }
+    }
+}
+
+/// Les deux formats partagent le même relevé et les vues de l’extension WidgetKit.
+private struct LockScreenPreview: View {
+    let snapshot: WidgetSnapshot
+    let date: Date
+    let counter: WidgetCounter?
+
+    var body: some View {
+        GeometryReader { geo in
+            let side = min(74, geo.size.width / 4.25)
+            HStack(spacing: side * 0.42) {
+                LockScreenCard(snapshot: snapshot, date: date, circular: true,
+                               gaugeMode: counter == nil ? .remaining : .used, counter: counter ?? .internet)
+                    .frame(width: side, height: side)
+                    .accessibilityHidden(counter != nil)
+                LockScreenCard(snapshot: snapshot, date: date, circular: false,
+                               gaugeMode: .used, counter: counter ?? .all)
+                    .frame(width: side * 2.35, height: side)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .foregroundStyle(.white)
+        .environment(\.colorScheme, .dark)
+        .background {
+            ZStack {
+                LinearGradient(colors: [Palette.link, Palette.deepBlue, Palette.midnight],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                Circle()
+                    .fill(LinearGradient(colors: [Palette.sky.opacity(0.24), .clear],
+                                         startPoint: .topLeading, endPoint: .bottom))
+                    .scaleEffect(2.5)
+                    .offset(x: 135, y: 80)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
     }
 }
 
@@ -113,6 +225,7 @@ struct AboutView: View {
                         Text("Maintenez le doigt sur le widget et choisissez « Modifier le widget ». Sélectionnez une ligne pour chaque exemplaire, ou « Ligne de l’app » pour suivre le choix par défaut.")
                     }
                     DisclosureGroup("Écran verrouillé") {
+                        Text("Dans l’app, touchez « Verrouillé » sous l’aperçu pour comparer le rond et le rectangle. Ce choix ne modifie pas les widgets installés.")
                         Text("Maintenez le doigt sur l’écran verrouillé, puis touchez « Personnaliser » et choisissez l’écran verrouillé. Touchez la zone sous l’heure, puis « YouPrice Conso ».")
                         Text("Ajoutez le rond ou le rectangle. Touchez le widget ajouté pour choisir la ligne, la zone, le compteur et la jauge. Validez avec « OK ».")
                         Text("En mode « Tous les compteurs », le rond privilégie les consommations. Le rectangle affiche aussi les plafonds. Le numéro de téléphone reste masqué.")
