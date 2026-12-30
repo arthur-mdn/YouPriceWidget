@@ -24,6 +24,14 @@ struct Dashboard: View {
             switch sheet {
             case .login: PortalLogin(profile: model.loginProfile, onSession: model.connected)
             case .about: AboutView(model: model)
+            case .widgetGuide:
+                NavigationStack {
+                    WidgetGuide(snapshot: model.snapshot, counter: model.preview, format: $model.format)
+                        .navigationTitle("Ajouter un widget")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar { Button("Fermer") { model.sheet = nil } }
+                }
+                .presentationDragIndicator(.visible)
             case .lines: choices(lines: true)
             case .meters: choices(lines: false)
             }
@@ -110,7 +118,6 @@ struct DashboardContent: View {
     let size: CGSize
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var format = WidgetPreviewFormat.medium
 
     private var accent: Color { Palette.tint(scheme) }
     private var state: UsageState { model.state }
@@ -125,7 +132,7 @@ struct DashboardContent: View {
         let wide = columnWidth >= 272 && !typeSize.isAccessibilitySize && (signedOut || snapshot.hasReadings)
         let short = size.height < 700 || (signedOut && size.height < 790)
         VStack(alignment: .leading, spacing: short ? 10 : 22) {
-            HStack(spacing: 10) {
+            HStack(spacing: 4) {
                 AppHeading(demo: state.isDemo)
                 Spacer(minLength: 0)
                 if state.isDemo {
@@ -136,6 +143,23 @@ struct DashboardContent: View {
                         .frame(minHeight: 44)
                         .background(accent.opacity(0.10), in: Capsule())
                         .disabled(model.busy)
+                }
+                if state.canBrowse && state.line != nil && snapshot.issue == nil {
+                    Button(action: model.action) {
+                        Group {
+                            if model.busy {
+                                ProgressView()
+                            } else {
+                                Image(systemName: "arrow.clockwise")
+                                    .font(.title3.weight(.semibold))
+                            }
+                        }
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                        .foregroundStyle(accent)
+                    }
+                    .disabled(model.busy)
+                    .accessibilityLabel(model.busy ? "Actualisation en cours" : "Actualiser")
                 }
                 Button { model.sheet = .about } label: {
                     Image(systemName: "info.circle")
@@ -153,7 +177,7 @@ struct DashboardContent: View {
                             signIn
                         }
                         .frame(maxWidth: .infinity)
-                        PreviewGallery(format: $format)
+                        PreviewGallery(format: $model.format)
                     } else {
                         preview(snapshot)
                         VStack(alignment: .leading, spacing: 18) {
@@ -168,7 +192,7 @@ struct DashboardContent: View {
                     Spacer(minLength: 0)
                     introduction
                     Spacer(minLength: 10)
-                    PreviewGallery(format: $format)
+                    PreviewGallery(format: $model.format)
                     Spacer(minLength: 10)
                     signIn
                 }
@@ -212,11 +236,12 @@ struct DashboardContent: View {
             }
             .disabled(model.busy)
             .accessibilityHint("Deux lignes fictives, sans connexion à YouPrice.")
-            Label {
-                Text("Connexion directe à YouPrice.\nVotre session reste sur cet iPhone.")
-                    .fixedSize(horizontal: false, vertical: true)
-            } icon: { Image(systemName: "lock.shield") }
-                .font(.footnote.weight(.medium)).foregroundStyle(Palette.caption(scheme))
+            Label("Connexion directe · Session sur cet iPhone", systemImage: "lock.shield")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .accessibilityLabel("Connexion directe à YouPrice. Votre session reste sur cet iPhone.")
         }
     }
 
@@ -228,7 +253,7 @@ struct DashboardContent: View {
                 }
             }
             .pickerStyle(.segmented)
-            PreviewGallery(snapshot: snapshot, counter: model.preview, format: $format)
+            PreviewGallery(snapshot: snapshot, counter: model.preview, format: $model.format)
         }
     }
 
@@ -290,17 +315,25 @@ struct DashboardContent: View {
         if state.issue == .lineUnavailable {
             primaryButton("Revenir à la ligne par défaut", icon: "arrow.uturn.left")
         } else if state.issue != .selectLine {
-            primaryButton(snapshot.issue?.actionLabel ?? "Actualiser", icon: snapshot.issue?.needsLogin == true ? "lock.open" : "arrow.clockwise")
+            if let issue = snapshot.issue {
+                primaryButton(issue.actionLabel, icon: issue.needsLogin ? "lock.open" : "arrow.clockwise")
+            } else if state.canBrowse, state.line != nil {
+                primaryButton("Ajouter un widget", icon: "plus") {
+                    model.sheet = .widgetGuide
+                }
+                .accessibilityHint("Afficher les étapes pour ajouter le widget dans iOS.")
+            }
         }
     }
 
-    private func primaryButton(_ title: String, icon: String) -> some View {
-        Button(action: model.action) {
+    private func primaryButton(_ title: String, icon: String, action: (() -> Void)? = nil) -> some View {
+        let loading = action == nil && model.busy
+        return Button(action: action ?? model.action) {
             HStack(spacing: 10) {
-                if model.busy { ProgressView().tint(Palette.midnight) }
-                Text(model.busy ? "Actualisation…" : title)
+                if loading { ProgressView().tint(Palette.midnight) }
+                Text(loading ? "Actualisation…" : title)
                 Spacer(minLength: 0)
-                if !model.busy { Image(systemName: icon) }
+                if !loading { Image(systemName: icon) }
             }
             .font(.headline).padding(.horizontal, 21).padding(.vertical, 19)
             .frame(maxWidth: .infinity)
@@ -308,7 +341,7 @@ struct DashboardContent: View {
             .background(Palette.blue, in: RoundedRectangle(cornerRadius: 19))
         }
         .buttonStyle(.plain)
-        .disabled(model.busy)
+        .disabled(loading)
     }
 
     private func selectionRow(_ title: String, value: String, icon: String,

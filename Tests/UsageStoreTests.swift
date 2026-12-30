@@ -90,6 +90,7 @@ final class UsageStoreTests: XCTestCase {
         model.startDemo()
         XCTAssertTrue(model.state.isDemo)
         check(390, 763, name: "Demo")
+        check(360, 592, name: "Demo-compact")
         check(382, 644, name: "Demo-court", scheme: .dark)
         model.leaveDemo()
         XCTAssertEqual(model.state.issue, .signedOut)
@@ -101,6 +102,29 @@ final class UsageStoreTests: XCTestCase {
         check(594, 432, name: "Suivi-ferme-paysage")
         check(360, 592, name: "Suivi-partage")
         check(640, 348, name: "Suivi-paysage")
+    }
+
+    @MainActor
+    func testWidgetGuideFormats() {
+        for format in WidgetPreviewFormat.allCases {
+            let size = CGSize(width: 375, height: 740)
+            let guide = WidgetGuide(snapshot: .example, counter: .internet, format: .constant(format))
+                .environment(\.colorScheme, format == .lockScreen ? .dark : .light)
+                .frame(width: size.width, height: size.height)
+            let host = UIHostingController(rootView: guide)
+            host.safeAreaRegions = []
+            host.view.frame = CGRect(origin: .zero, size: size)
+            host.view.layoutIfNeeded()
+            let renderer = UIGraphicsImageRendererFormat()
+            renderer.scale = 1
+            let image = UIGraphicsImageRenderer(size: size, format: renderer).image { _ in
+                host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true)
+            }
+            let attachment = XCTAttachment(image: image)
+            attachment.name = "Guide-\(format)"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
     }
 
     func testDemoWorksOfflineAcrossAppAndWidgets() async throws {
@@ -150,6 +174,7 @@ final class UsageStoreTests: XCTestCase {
         model.startDemo()
         let id = try XCTUnwrap(widget.lineChoices().last?.id)
         let reading = await widget.refresh(automatic: true, lineID: id)
+        model.sheet = .widgetGuide
         model.open(reading.snapshot.actionURL(for: .calls, zone: .europeDOM))
         for _ in 0..<100 where model.busy { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertFalse(model.busy)

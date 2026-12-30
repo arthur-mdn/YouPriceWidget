@@ -13,10 +13,14 @@ struct AppHeading: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text("YouPrice").font(.title2.bold())
-                Text(demo ? "Démonstration" : "Suivi de ma consommation")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(Palette.caption(scheme))
-                    .fixedSize(horizontal: false, vertical: true)
+                ViewThatFits(in: .horizontal) {
+                    Text(demo ? "Démonstration" : "Suivi de ma consommation")
+                        .fixedSize()
+                    Text(demo ? "Mode démo" : "Suivi conso")
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(Palette.caption(scheme))
             }
         }
         .accessibilityElement(children: .combine)
@@ -56,6 +60,7 @@ struct PreviewGallery: View {
     private let snapshot: WidgetSnapshot?
     private let counter: WidgetCounter
     @Binding private var format: WidgetPreviewFormat
+    @Namespace private var selection
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
 
@@ -79,18 +84,20 @@ struct PreviewGallery: View {
                                 .padding(.vertical, -48)
                         }
                 }
-                TimelineView(.periodic(from: .now, by: 60)) { context in
-                    preview(at: context.date)
+                if snapshot == nil {
+                    TabView(selection: $format) {
+                        ForEach(WidgetPreviewFormat.allCases, id: \.self) { page in
+                            pageContent(page)
+                                .tag(page)
+                        }
+                    }
+                    .tabViewStyle(.page(indexDisplayMode: .never))
+                    .frame(height: 212)
+                } else {
+                    pageContent(format)
                 }
             }
             .frame(maxWidth: .infinity, minHeight: snapshot == nil ? 208 : 164)
-            .overlay {
-                // Laisser VoiceOver lire les valeurs du widget et utiliser le sélecteur en dessous.
-                Color.clear
-                    .contentShape(Rectangle())
-                    .onTapGesture { select(format.next) }
-                    .accessibilityHidden(true)
-            }
 
             HStack(spacing: 6) {
                 Text(snapshot == nil ? "Exemples" : "Aperçu")
@@ -103,9 +110,25 @@ struct PreviewGallery: View {
                     }
                 }
                 .padding(.horizontal, 3)
-                .background(Palette.surface(scheme), in: Capsule())
+                .animation(reduceMotion ? nil : .snappy, value: format)
+                .background {
+                    if #available(iOS 26.0, *) {
+                        Capsule().fill(.clear).glassEffect(.regular.interactive(), in: .capsule)
+                    } else {
+                        Capsule().fill(.regularMaterial)
+                    }
+                }
             }
         }
+    }
+
+    private func pageContent(_ page: WidgetPreviewFormat) -> some View {
+        TimelineView(.periodic(from: .now, by: 60)) { context in
+            preview(page, at: context.date)
+        }
+        .frame(maxWidth: .infinity, maxHeight: snapshot == nil ? 212 : 164)
+        .contentShape(Rectangle())
+        .onTapGesture { select(page.next) }
     }
 
     private var waves: some View {
@@ -121,7 +144,7 @@ struct PreviewGallery: View {
         }
     }
 
-    @ViewBuilder private func preview(at date: Date) -> some View {
+    @ViewBuilder private func preview(_ format: WidgetPreviewFormat, at date: Date) -> some View {
         let compact = format == .small
         let example = snapshot == nil
         let data = snapshot ?? .example
@@ -154,7 +177,13 @@ struct PreviewGallery: View {
             .padding(.horizontal, option == .lockScreen ? 12 : 0)
             .frame(minWidth: 44, minHeight: 36)
             .foregroundStyle(selected ? Palette.midnight : Palette.tint(scheme))
-            .background(selected ? Palette.blue : .clear, in: Capsule())
+            .background {
+                if selected {
+                    Capsule()
+                        .fill(Palette.blue.gradient)
+                        .matchedGeometryEffect(id: "format", in: selection)
+                }
+            }
             .padding(.vertical, 4)
             .contentShape(Rectangle())
         }
@@ -220,13 +249,17 @@ struct AboutView: View {
     var body: some View {
         NavigationStack {
             List {
-                VStack(alignment: .leading, spacing: 12) {
-                    AppHeading()
-                    Text("Application indépendante, sans affiliation avec YouPrice. Le suivi de l’opérateur fait référence.")
-                        .font(.subheadline).foregroundStyle(Palette.caption(scheme))
+                Section {
+                    VStack(alignment: .leading, spacing: 12) {
+                        AppHeading()
+                        Text("Application indépendante, sans affiliation avec YouPrice. Le suivi de l’opérateur fait référence.")
+                            .font(.subheadline)
+                            .foregroundStyle(Palette.caption(scheme))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.vertical, 6)
                 }
-                .listRowInsets(EdgeInsets())
-                .listRowBackground(Color.clear)
+                .listRowBackground(Palette.surface(scheme))
 
                 Section("Mode d’emploi") {
                     DisclosureGroup("Écran d’accueil") {
@@ -249,7 +282,7 @@ struct AboutView: View {
                         Text("Si le plafond Internet en France reste inconnu, renseignez « Forfait (Go) » dans les réglages du widget. Cette valeur ne vaut que pour ce widget et YouPrice reste prioritaire.")
                     }
                     DisclosureGroup("Mode démonstration") {
-                        Text("Depuis l’accueil, touchez « Essayer sans compte ». Les deux lignes sont fictives. Les compteurs évoluent localement avec « Actualiser », sans contacter YouPrice.")
+                        Text("Depuis l’accueil, touchez « Essayer sans compte ». Les deux lignes sont fictives. Touchez la flèche circulaire en haut de l’écran pour faire évoluer les compteurs sans contacter YouPrice.")
                         Text("Ajoutez vos widgets comme d’habitude. Touchez « Quitter » pour revenir à la connexion. Si vous avez choisi une ligne de démo dans un widget, remettez-le sur « Ligne de l’app ».")
                     }
                     DisclosureGroup("Actualisation") {
@@ -265,6 +298,7 @@ struct AboutView: View {
                 }
                 .listRowBackground(Palette.surface(scheme))
             }
+            .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
             .task {
                 if model.state.issue == .signedOut {
@@ -305,5 +339,69 @@ struct AboutView: View {
         .padding(.horizontal, 24)
         .padding(.vertical, 16)
         .background(Palette.canvas(scheme))
+    }
+}
+
+struct WidgetGuide: View {
+    let snapshot: WidgetSnapshot
+    let counter: WidgetCounter
+    @Binding var format: WidgetPreviewFormat
+    @Environment(\.colorScheme) private var scheme
+
+    private var locked: Bool { format == .lockScreen }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                PreviewGallery(snapshot: snapshot, counter: counter, format: $format)
+                VStack(alignment: .leading, spacing: 16) {
+                    Text(locked ? "Sur l’écran verrouillé" : "Sur l’écran d’accueil")
+                        .font(.title3.bold())
+                        .accessibilityAddTraits(.isHeader)
+                    if locked {
+                        step(1, "Maintenez le doigt sur l’écran verrouillé. Touchez **Personnaliser**, puis choisissez l’écran verrouillé.")
+                        step(2, "Touchez la zone sous l’heure, puis cherchez **YouPrice Conso**.")
+                        step(3, "Touchez le widget **rond** ou **rectangulaire** pour l’ajouter. Touchez-le à nouveau pour le configurer, puis validez avec **OK**.")
+                    } else {
+                        step(1, "Revenez à l’écran d’accueil et maintenez le doigt sur une zone vide.")
+                        step(2, "Touchez **Modifier**, puis **Ajouter un widget**, ou le bouton **+** selon votre version d’iOS.")
+                        step(3, format == .small
+                             ? "Recherchez **YouPrice Conso**, choisissez le **petit** format et touchez **Ajouter le widget**."
+                             : "Recherchez **YouPrice Conso**, choisissez le format **moyen** et touchez **Ajouter le widget**.")
+                    }
+                }
+                .padding(18)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Palette.surface(scheme), in: RoundedRectangle(cornerRadius: 20))
+
+                Label {
+                    Text(locked
+                         ? "Le choix du compteur se fait dans iOS. L’aperçu ne modifie pas les widgets installés."
+                         : "Pour choisir la ligne, la zone, le compteur et la jauge, maintenez le doigt sur le widget et touchez « Modifier le widget ».")
+                } icon: { Image(systemName: "slider.horizontal.3") }
+                .font(.subheadline)
+                .foregroundStyle(Palette.caption(scheme))
+            }
+            .fontDesign(.rounded)
+            .padding(20)
+            .frame(maxWidth: 520)
+            .frame(maxWidth: .infinity)
+        }
+        .background(Palette.canvas(scheme))
+    }
+
+    private func step(_ number: Int, _ text: LocalizedStringKey) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Text(String(number))
+                .font(.subheadline.bold())
+                .foregroundStyle(Palette.tint(scheme))
+                .frame(width: 28, height: 28)
+                .background(Palette.blue.opacity(0.13), in: Circle())
+            Text(text)
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 3)
+        }
+        .accessibilityElement(children: .combine)
     }
 }

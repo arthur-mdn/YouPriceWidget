@@ -13,11 +13,12 @@ struct YouPriceWidgetApp: App {
 @MainActor
 final class DashboardModel: ObservableObject {
     enum Sheet: String, Identifiable {
-        case about, login, lines, meters
+        case about, login, lines, meters, widgetGuide
         var id: String { rawValue }
     }
 
     @Published var sheet: Sheet?
+    @Published var format = WidgetPreviewFormat.medium
     @Published var preview: WidgetCounter = .internet
     @Published private(set) var widgetZone: UsageZone = .app
     @Published private(set) var state = UsageState(issue: .signedOut)
@@ -83,6 +84,7 @@ final class DashboardModel: ObservableObject {
         }
         // A foreground refresh may already be running when iOS delivers a widget deep link.
         if busy { pendingURL = url; return }
+        if sheet == .widgetGuide { sheet = nil }
         widgetTap = true
         preview = counter ?? .internet
         widgetZone = zone ?? .app
