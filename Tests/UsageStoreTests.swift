@@ -87,6 +87,11 @@ final class UsageStoreTests: XCTestCase {
         check(594, 432, name: "Accueil-paysage")
         check(867, 635, name: "Accueil-ouvert")
         check(390, 763, name: "Accueil-demo")
+        model.format = .small
+        check(382, 644, name: "Accueil-sombre", scheme: .dark)
+        model.format = .lockScreen
+        check(390, 763, name: "Accueil-verrouille")
+        model.format = .medium
         model.startDemo()
         XCTAssertTrue(model.state.isDemo)
         check(390, 763, name: "Demo")
@@ -102,6 +107,29 @@ final class UsageStoreTests: XCTestCase {
         check(594, 432, name: "Suivi-ferme-paysage")
         check(360, 592, name: "Suivi-partage")
         check(640, 348, name: "Suivi-paysage")
+    }
+
+    @MainActor
+    func testAboutLayout() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        defer { window.isHidden = true }
+        for scheme in [ColorScheme.light, .dark] {
+            let host = UIHostingController(rootView: AboutView(model: DashboardModel(store: store())))
+            window.overrideUserInterfaceStyle = scheme == .light ? .light : .dark
+            window.rootViewController = host
+            window.isHidden = false
+            try await Task.sleep(for: .milliseconds(200))
+            let renderer = UIGraphicsImageRendererFormat()
+            renderer.scale = 1
+            let image = UIGraphicsImageRenderer(size: window.bounds.size, format: renderer).image { _ in
+                XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true))
+            }
+            let attachment = XCTAttachment(image: image)
+            attachment.name = scheme == .light ? "About-light" : "About-dark"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
     }
 
     @MainActor

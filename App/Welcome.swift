@@ -61,6 +61,7 @@ struct PreviewGallery: View {
     private let counter: WidgetCounter
     @Binding private var format: WidgetPreviewFormat
     @Namespace private var selection
+    @State private var buttonFrames: [WidgetPreviewFormat: CGRect] = [:]
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
 
@@ -88,11 +89,13 @@ struct PreviewGallery: View {
                     TabView(selection: $format) {
                         ForEach(WidgetPreviewFormat.allCases, id: \.self) { page in
                             pageContent(page)
+                                .padding(.horizontal, 20)
                                 .tag(page)
                         }
                     }
                     .tabViewStyle(.page(indexDisplayMode: .never))
                     .frame(height: 212)
+                    .padding(.horizontal, -20)
                 } else {
                     pageContent(format)
                 }
@@ -107,9 +110,25 @@ struct PreviewGallery: View {
                 HStack(spacing: 3) {
                     ForEach(WidgetPreviewFormat.allCases, id: \.self) { option in
                         formatButton(option)
+                            .onGeometryChange(for: CGRect.self) { [selection] proxy in
+                                proxy.frame(in: .named(selection))
+                            } action: { frame in
+                                buttonFrames[option] = frame
+                            }
                     }
                 }
                 .padding(.horizontal, 3)
+                .coordinateSpace(name: selection)
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 8, coordinateSpace: .named(selection))
+                        .onChanged { drag in
+                            guard abs(drag.translation.width) > abs(drag.translation.height),
+                                  let target = buttonFrames.first(where: {
+                                      $0.value.minX...$0.value.maxX ~= drag.location.x
+                                  })?.key, target != format else { return }
+                            select(target)
+                        }
+                )
                 .animation(reduceMotion ? nil : .snappy, value: format)
                 .background {
                     if #available(iOS 26.0, *) {

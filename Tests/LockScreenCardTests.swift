@@ -128,9 +128,17 @@ final class LockScreenCardTests: XCTestCase {
             column(width: 342, scheme: .light)
             column(width: 272, scheme: .dark)
         }
-        let renderer = ImageRenderer(content: board)
-        renderer.scale = 2
-        let image = try XCTUnwrap(renderer.uiImage)
+        // Le carrousel natif de TabView nécessite un rendu UIKit.
+        let host = UIHostingController(rootView: board)
+        host.safeAreaRegions = []
+        let size = host.sizeThatFits(in: CGSize(width: 710, height: 800))
+        host.view.frame = CGRect(origin: .zero, size: size)
+        host.view.layoutIfNeeded()
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 2
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            XCTAssertTrue(host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true))
+        }
         XCTAssertEqual(image.cgImage?.width, (390 + 320) * 2)
         let attachment = XCTAttachment(image: image)
         attachment.name = "Galerie-Verrouillage"
