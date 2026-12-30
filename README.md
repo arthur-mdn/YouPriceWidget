@@ -18,6 +18,12 @@ Les volumes entre 0 et 1 Go s’affichent en Mo, par exemple « 175 Mo / 20 Go �
 
 Voir l’application avec des données d’exemple en [mode sombre](Docs/Accueil-Sombre.png) ou en [mode clair](Docs/Accueil-Clair.png), ainsi que la fenêtre [À propos](Docs/A-propos.png).
 
+## iPhone Duo
+
+L’accueil passe d’une colonne sur [l’écran extérieur](Docs/Duo-Ferme.png) à deux colonnes sur [l’écran intérieur](Docs/Duo-Ouvert.png) quand la largeur le permet. Une fois connecté, vous voyez l’aperçu et les réglages côte à côte. L’app conserve le compteur et le format sélectionnés quand vous repliez l’iPhone ou redimensionnez la fenêtre.
+
+Pour profiter du plein écran sur les deux écrans, compilez avec le [SDK iOS 27.1 ou ultérieur](https://developer.apple.com/videos/play/tech-talks/111461/).
+
 ## Écran verrouillé
 
 Le format **rond** présente la valeur au centre de la jauge. Le **rectangle** ajoute la zone et le plafond. En mode **Tous les compteurs**, le rond affiche trois valeurs et le rectangle indique aussi les quotas. Les deux formats suivent la couleur de l’écran verrouillé et n’affichent aucun numéro de téléphone.

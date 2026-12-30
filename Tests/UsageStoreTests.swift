@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import YouPriceWidget
 
@@ -51,6 +52,48 @@ final class UsageStoreTests: XCTestCase {
         let session = try PortalSession(token: token)
         vault.replace(with: UsageState(session: session, lines: [firstLine], line: firstLine, meters: [france],
                                        meterID: france.id, updatedAt: now, attemptedAt: now))
+    }
+
+    @MainActor
+    func testDashboardAdaptsToAvailableSpace() throws {
+        let model = DashboardModel(store: store())
+
+        // Les tailles proposées sont celles du contenu, après retrait des marges système.
+        func check(_ width: CGFloat, _ height: CGFloat, name: String, scheme: ColorScheme = .light) {
+            let size = CGSize(width: width, height: height)
+            let content = DashboardContent(model: model, size: size)
+                .background(Palette.canvas(scheme))
+                .environment(\.colorScheme, scheme)
+                .dynamicTypeSize(.large)
+                .fixedSize(horizontal: false, vertical: true)
+            let host = UIHostingController(rootView: content)
+            host.safeAreaRegions = []
+            let measured = host.sizeThatFits(in: size)
+            XCTAssertEqual(measured.width, width, accuracy: 1, name)
+            XCTAssertEqual(measured.height, height, accuracy: 1, name)
+            host.view.frame = CGRect(origin: .zero, size: measured)
+            host.view.layoutIfNeeded()
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            let image = UIGraphicsImageRenderer(size: measured, format: format).image { _ in
+                host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true)
+            }
+            let attachment = XCTAttachment(image: image)
+            attachment.name = name
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+        check(382, 644, name: "Accueil-ferme")
+        check(594, 432, name: "Accueil-paysage")
+        check(867, 635, name: "Accueil-ouvert")
+        try seed()
+        model.showDefaultLine()
+        XCTAssertTrue(model.snapshot.hasReadings)
+        check(867, 635, name: "Suivi-ouvert", scheme: .dark)
+        check(382, 644, name: "Suivi-ferme")
+        check(594, 432, name: "Suivi-ferme-paysage")
+        check(360, 592, name: "Suivi-partage")
+        check(640, 348, name: "Suivi-paysage")
     }
 
     func testLinePickerGroupsDigitsAndPreservesThePrefix() {

@@ -54,21 +54,30 @@ enum WidgetPreviewFormat: CaseIterable {
 struct PreviewGallery: View {
     private let snapshot: WidgetSnapshot?
     private let counter: WidgetCounter
-    @State private var format: WidgetPreviewFormat
+    @Binding private var format: WidgetPreviewFormat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
 
     init(snapshot: WidgetSnapshot? = nil, counter: WidgetCounter = .internet,
-         initialFormat: WidgetPreviewFormat = .medium) {
+         format: Binding<WidgetPreviewFormat>) {
         self.snapshot = snapshot
         self.counter = counter
-        _format = State(initialValue: initialFormat)
+        _format = format
     }
 
     var body: some View {
         VStack(spacing: snapshot == nil ? 16 : 10) {
             ZStack {
-                if snapshot == nil { waves }
+                if snapshot == nil {
+                    // Fondre les ondes dans la marge sans déborder sur la colonne voisine.
+                    ZStack { waves }
+                        .mask {
+                            LinearGradient(colors: [.clear, .black, .black, .black, .black, .clear],
+                                           startPoint: .leading, endPoint: .trailing)
+                                .padding(.horizontal, -24)
+                                .padding(.vertical, -48)
+                        }
+                }
                 TimelineView(.periodic(from: .now, by: 60)) { context in
                     preview(at: context.date)
                 }

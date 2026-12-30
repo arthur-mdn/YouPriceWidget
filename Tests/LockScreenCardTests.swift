@@ -105,8 +105,8 @@ final class LockScreenCardTests: XCTestCase {
     func testLockScreenPreviewGallery() throws {
         func column(width: CGFloat, scheme: ColorScheme) -> some View {
             VStack(spacing: 32) {
-                PreviewGallery(initialFormat: .lockScreen)
-                PreviewGallery(snapshot: .example, counter: .all, initialFormat: .lockScreen)
+                PreviewGallery(format: .constant(.lockScreen))
+                PreviewGallery(snapshot: .example, counter: .all, format: .constant(.lockScreen))
             }
             .frame(width: width)
             .padding(24)

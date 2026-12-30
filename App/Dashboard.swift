@@ -6,42 +6,16 @@ struct Dashboard: View {
     @Environment(\.colorScheme) private var scheme
 
     private var accent: Color { Palette.tint(scheme) }
-    private var foreground: Color { scheme == .dark ? .white : Palette.ink }
     private var state: UsageState { model.state }
 
     var body: some View {
         GeometryReader { geo in
             ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    HStack(spacing: 10) {
-                        AppHeading()
-                        Spacer()
-                        Button { model.sheet = .about } label: {
-                            Image(systemName: "info.circle")
-                                .font(.title2.weight(.medium)).frame(width: 44, height: 44)
-                                .foregroundStyle(accent)
-                        }
-                        .accessibilityLabel("À propos")
-                    }
-                    .padding(.trailing, -8)
-                    if state.issue == .signedOut {
-                        welcome
-                    } else {
-                        connected
-                    }
-                }
-                .padding(.horizontal, 24)
-                .padding(.top, 14)
-                .padding(.bottom, 24)
-                .frame(minHeight: geo.size.height, alignment: .top)
-                .frame(maxWidth: 520)
-                .frame(maxWidth: .infinity)
+                DashboardContent(model: model, size: geo.size)
             }
             .scrollBounceBehavior(.basedOnSize)
         }
         .background(Palette.canvas(scheme).ignoresSafeArea())
-        .fontDesign(.rounded)
-        .foregroundStyle(foreground)
         .task { model.activated() }
         .task(id: state.session?.expiresAt) { await model.checkExpiry() }
         .onChange(of: phase) { _, value in if value == .active { model.activated() } }
@@ -55,146 +29,6 @@ struct Dashboard: View {
             }
         }
         .tint(accent)
-    }
-
-    private var welcome: some View {
-        Group {
-            Spacer(minLength: 0)
-            VStack(alignment: .leading, spacing: 12) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("Votre forfait,")
-                    Text("en un coup d’œil.").foregroundStyle(accent)
-                }
-                .font(.system(.largeTitle, design: .rounded, weight: .bold))
-                .accessibilityElement(children: .combine)
-                Text("Suivez Internet, vos SMS et vos appels sur l’écran d’accueil ou l’écran verrouillé.")
-                    .foregroundStyle(Palette.caption(scheme))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
-            PreviewGallery()
-            Spacer(minLength: 0)
-            VStack(spacing: 15) {
-                primaryButton("Se connecter à YouPrice", icon: "arrow.up.right")
-                Label {
-                    Text("Connexion directe à YouPrice.\nVotre session reste sur cet iPhone.")
-                        .fixedSize(horizontal: false, vertical: true)
-                } icon: { Image(systemName: "lock.shield") }
-                    .font(.footnote.weight(.medium)).foregroundStyle(Palette.caption(scheme))
-            }
-        }
-    }
-
-    private var connected: some View {
-        Group {
-            let snapshot = model.snapshot
-            if snapshot.hasReadings {
-                VStack(spacing: 12) {
-                    Picker("Aperçu du compteur", selection: $model.preview) {
-                        ForEach([WidgetCounter.all, .internet, .sms, .calls], id: \.self) { counter in
-                            Text(counter.title).tag(counter)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    PreviewGallery(snapshot: snapshot, counter: model.preview)
-                }
-            }
-            if state.issue == .selectLine {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Quelle ligne suivre ?").font(.title2.bold())
-                    Text("Vous pourrez choisir une autre ligne pour chaque widget.")
-                        .foregroundStyle(Palette.caption(scheme))
-                }
-                .fixedSize(horizontal: false, vertical: true)
-            } else if let issue = snapshot.issue {
-                VStack(alignment: .leading, spacing: 6) {
-                    Label(issue.shortTitle, systemImage: issue.needsLogin ? "lock" : "info.circle")
-                        .font(.headline)
-                    Text(issue.explanation).font(.subheadline).foregroundStyle(Palette.caption(scheme))
-                }.fixedSize(horizontal: false, vertical: true)
-            }
-            if state.session != nil && !state.lines.isEmpty && state.issue != .lineUnavailable {
-                VStack(spacing: 0) {
-                    if state.displayedID != nil || (model.widgetZone != .app && state.line != nil) {
-                        HStack {
-                            Label("Vue du widget", systemImage: "rectangle.on.rectangle")
-                            Spacer()
-                            Button("Retour à l’app") { model.showDefaultLine() }
-                        }
-                        .font(.subheadline.bold()).padding(.vertical, 16)
-                    } else {
-                        selectionRow("Ligne par défaut", value: state.line.map(state.label) ?? "Choisir", icon: "simcard", sheet: .lines)
-                    }
-                    if state.updatedAt != nil || !state.meters.isEmpty {
-                        Divider().overlay(Palette.caption(scheme).opacity(0.22))
-                        let label = snapshot.roaming != nil ? "UE et DOM" : (snapshot.issue == .selectMeter ? "Choisir" : "France")
-                        selectionRow("Zone", value: snapshot.meter?.zoneTitle ?? label, icon: "globe.europe.africa", sheet: .meters)
-                    }
-                }
-                .padding(.horizontal, 16)
-                .background(Palette.surface(scheme), in: RoundedRectangle(cornerRadius: 20))
-                .disabled(model.busy)
-            }
-            if snapshot.roaming != nil && snapshot.updatedAt != nil {
-                Label("L’UE et les DOM partagent une enveloppe incluse dans le forfait. Un tiret indique une valeur que YouPrice ne précise pas.", systemImage: "info.circle")
-                    .font(.footnote).foregroundStyle(Palette.caption(scheme))
-                    .fixedSize(horizontal: false, vertical: true)
-            } else if model.preview.includesInternet, let meter = snapshot.meter, meter.limitGB == nil {
-                Label("Plafond non précisé par YouPrice. Pour afficher la jauge, maintenez le doigt sur le widget, choisissez « Modifier le widget » et renseignez « Forfait (Go) ».", systemImage: "gauge.with.dots.needle.50percent")
-                    .font(.footnote).foregroundStyle(Palette.caption(scheme))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if let date = state.updatedAt {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("Dernier relevé").font(.subheadline.bold())
-                    Text(date.formatted(.dateTime.locale(Locale(identifier: "fr_FR")).day().month(.wide).year().hour().minute()))
-                        .foregroundStyle(Palette.caption(scheme)).font(.subheadline)
-                }
-            }
-            Spacer(minLength: 8)
-            if state.issue == .lineUnavailable {
-                primaryButton("Revenir à la ligne par défaut", icon: "arrow.uturn.left")
-            } else if state.issue != .selectLine {
-                primaryButton(snapshot.issue?.actionLabel ?? "Actualiser", icon: snapshot.issue?.needsLogin == true ? "lock.open" : "arrow.clockwise")
-            }
-        }
-    }
-
-    private func primaryButton(_ title: String, icon: String) -> some View {
-        Button(action: model.action) {
-            HStack(spacing: 10) {
-                if model.busy { ProgressView().tint(Palette.midnight) }
-                Text(model.busy ? "Actualisation…" : title)
-                Spacer(minLength: 0)
-                if !model.busy { Image(systemName: icon) }
-            }
-            .font(.headline).padding(.horizontal, 21).padding(.vertical, 19)
-            .frame(maxWidth: .infinity)
-            .foregroundStyle(Palette.midnight)
-            .background(Palette.blue, in: RoundedRectangle(cornerRadius: 19))
-        }
-        .buttonStyle(.plain)
-        .disabled(model.busy)
-    }
-
-    private func selectionRow(_ title: String, value: String, icon: String,
-                              sheet: DashboardModel.Sheet) -> some View {
-        Button { model.sheet = sheet } label: {
-            HStack(spacing: 12) {
-                Image(systemName: icon).frame(width: 24).foregroundStyle(accent)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(.subheadline.weight(.medium)).foregroundStyle(Palette.caption(scheme))
-                    Text(value).font(.headline)
-                }
-                Spacer()
-                if model.busy && state.issue == .selectLine {
-                    ProgressView().accessibilityLabel("Chargement de la ligne")
-                } else {
-                    Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(accent)
-                }
-            }.padding(.vertical, 14).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
     }
 
     private func choices(lines: Bool) -> some View {
@@ -268,6 +102,214 @@ struct Dashboard: View {
             .contentShape(Rectangle())
         }
         .listRowBackground(Palette.surface(scheme))
+    }
+}
+
+struct DashboardContent: View {
+    @ObservedObject var model: DashboardModel
+    let size: CGSize
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var format = WidgetPreviewFormat.medium
+
+    private var accent: Color { Palette.tint(scheme) }
+    private var state: UsageState { model.state }
+
+    var body: some View {
+        let signedOut = state.issue == .signedOut
+        let snapshot = model.snapshot
+        let landscape = size.height < 500 && size.width > size.height
+        let margin: CGFloat = landscape || size.width < 375 ? 16 : 24
+        let gap: CGFloat = landscape ? 16 : 32
+        let columnWidth = (size.width - 2 * margin - gap) / 2
+        let wide = columnWidth >= 272 && !typeSize.isAccessibilitySize && (signedOut || snapshot.hasReadings)
+        let short = size.height < 700
+        VStack(alignment: .leading, spacing: short ? 10 : 22) {
+            HStack(spacing: 10) {
+                AppHeading()
+                Spacer()
+                Button { model.sheet = .about } label: {
+                    Image(systemName: "info.circle")
+                        .font(.title2.weight(.medium)).frame(width: 44, height: 44)
+                        .foregroundStyle(accent)
+                }
+                .accessibilityLabel("À propos")
+            }
+            .padding(.trailing, -8)
+            if wide {
+                HStack(spacing: gap) {
+                    if signedOut {
+                        VStack(alignment: .leading, spacing: landscape ? 16 : 28) {
+                            introduction
+                            signIn
+                        }
+                        .frame(maxWidth: .infinity)
+                        PreviewGallery(format: $format)
+                    } else {
+                        preview(snapshot)
+                        VStack(alignment: .leading, spacing: 18) {
+                            details(snapshot, wide: true)
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                }
+                .frame(maxHeight: .infinity)
+            } else if signedOut {
+                Spacer(minLength: 0)
+                introduction
+                Spacer(minLength: 0)
+                PreviewGallery(format: $format)
+                Spacer(minLength: 0)
+                signIn
+            } else {
+                if snapshot.hasReadings { preview(snapshot) }
+                details(snapshot, wide: false)
+            }
+        }
+        .padding(.horizontal, margin)
+        .padding(.top, short ? 8 : 14)
+        .padding(.bottom, short ? 12 : 24)
+        .frame(minHeight: size.height, alignment: .top)
+        .frame(maxWidth: wide ? 920 : 520)
+        .frame(maxWidth: .infinity)
+        .fontDesign(.rounded)
+        .foregroundStyle(scheme == .dark ? Color.white : Palette.ink)
+    }
+
+    private var introduction: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Votre forfait,")
+                Text("en un coup d’œil.").foregroundStyle(accent)
+            }
+            .font(.system(size.height < 500 ? .title : .largeTitle, design: .rounded, weight: .bold))
+            .accessibilityElement(children: .combine)
+            Text("Suivez Internet, vos SMS et vos appels sur l’écran d’accueil ou l’écran verrouillé.")
+                .foregroundStyle(Palette.caption(scheme))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var signIn: some View {
+        VStack(spacing: 15) {
+            primaryButton("Se connecter à YouPrice", icon: "arrow.up.right")
+            Label {
+                Text("Connexion directe à YouPrice.\nVotre session reste sur cet iPhone.")
+                    .fixedSize(horizontal: false, vertical: true)
+            } icon: { Image(systemName: "lock.shield") }
+                .font(.footnote.weight(.medium)).foregroundStyle(Palette.caption(scheme))
+        }
+    }
+
+    private func preview(_ snapshot: WidgetSnapshot) -> some View {
+        VStack(spacing: 12) {
+            Picker("Aperçu du compteur", selection: $model.preview) {
+                ForEach([WidgetCounter.all, .internet, .sms, .calls], id: \.self) { counter in
+                    Text(counter.title).tag(counter)
+                }
+            }
+            .pickerStyle(.segmented)
+            PreviewGallery(snapshot: snapshot, counter: model.preview, format: $format)
+        }
+    }
+
+    @ViewBuilder
+    private func details(_ snapshot: WidgetSnapshot, wide: Bool) -> some View {
+        if state.issue == .selectLine {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Quelle ligne suivre ?").font(.title2.bold())
+                Text("Vous pourrez choisir une autre ligne pour chaque widget.")
+                    .foregroundStyle(Palette.caption(scheme))
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        } else if let issue = snapshot.issue {
+            VStack(alignment: .leading, spacing: 6) {
+                Label(issue.shortTitle, systemImage: issue.needsLogin ? "lock" : "info.circle")
+                    .font(.headline)
+                Text(issue.explanation).font(.subheadline).foregroundStyle(Palette.caption(scheme))
+            }.fixedSize(horizontal: false, vertical: true)
+        }
+        if state.session != nil && !state.lines.isEmpty && state.issue != .lineUnavailable {
+            VStack(spacing: 0) {
+                if state.displayedID != nil || (model.widgetZone != .app && state.line != nil) {
+                    HStack {
+                        Label("Vue du widget", systemImage: "rectangle.on.rectangle")
+                        Spacer()
+                        Button("Retour à l’app") { model.showDefaultLine() }
+                    }
+                    .font(.subheadline.bold()).padding(.vertical, 16)
+                } else {
+                    selectionRow("Ligne par défaut", value: state.line.map(state.label) ?? "Choisir", icon: "simcard", sheet: .lines)
+                }
+                if state.updatedAt != nil || !state.meters.isEmpty {
+                    Divider().overlay(Palette.caption(scheme).opacity(0.22))
+                    let label = snapshot.roaming != nil ? "UE et DOM" : (snapshot.issue == .selectMeter ? "Choisir" : "France")
+                    selectionRow("Zone", value: snapshot.meter?.zoneTitle ?? label, icon: "globe.europe.africa", sheet: .meters)
+                }
+            }
+            .padding(.horizontal, 16)
+            .background(Palette.surface(scheme), in: RoundedRectangle(cornerRadius: 20))
+            .disabled(model.busy)
+        }
+        if snapshot.roaming != nil && snapshot.updatedAt != nil {
+            Label("L’UE et les DOM partagent une enveloppe incluse dans le forfait. Un tiret indique une valeur que YouPrice ne précise pas.", systemImage: "info.circle")
+                .font(.footnote).foregroundStyle(Palette.caption(scheme))
+                .fixedSize(horizontal: false, vertical: true)
+        } else if model.preview.includesInternet, let meter = snapshot.meter, meter.limitGB == nil {
+            Label("Plafond non précisé par YouPrice. Pour afficher la jauge, maintenez le doigt sur le widget, choisissez « Modifier le widget » et renseignez « Forfait (Go) ».", systemImage: "gauge.with.dots.needle.50percent")
+                .font(.footnote).foregroundStyle(Palette.caption(scheme))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if let date = state.updatedAt {
+            VStack(alignment: .leading, spacing: 5) {
+                Text("Dernier relevé").font(.subheadline.bold())
+                Text(date.formatted(.dateTime.locale(Locale(identifier: "fr_FR")).day().month(.wide).year().hour().minute()))
+                    .foregroundStyle(Palette.caption(scheme)).font(.subheadline)
+            }
+        }
+        if !wide && size.height >= 640 { Spacer(minLength: 8) }
+        if state.issue == .lineUnavailable {
+            primaryButton("Revenir à la ligne par défaut", icon: "arrow.uturn.left")
+        } else if state.issue != .selectLine {
+            primaryButton(snapshot.issue?.actionLabel ?? "Actualiser", icon: snapshot.issue?.needsLogin == true ? "lock.open" : "arrow.clockwise")
+        }
+    }
+
+    private func primaryButton(_ title: String, icon: String) -> some View {
+        Button(action: model.action) {
+            HStack(spacing: 10) {
+                if model.busy { ProgressView().tint(Palette.midnight) }
+                Text(model.busy ? "Actualisation…" : title)
+                Spacer(minLength: 0)
+                if !model.busy { Image(systemName: icon) }
+            }
+            .font(.headline).padding(.horizontal, 21).padding(.vertical, 19)
+            .frame(maxWidth: .infinity)
+            .foregroundStyle(Palette.midnight)
+            .background(Palette.blue, in: RoundedRectangle(cornerRadius: 19))
+        }
+        .buttonStyle(.plain)
+        .disabled(model.busy)
+    }
+
+    private func selectionRow(_ title: String, value: String, icon: String,
+                              sheet: DashboardModel.Sheet) -> some View {
+        Button { model.sheet = sheet } label: {
+            HStack(spacing: 12) {
+                Image(systemName: icon).frame(width: 24).foregroundStyle(accent)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.subheadline.weight(.medium)).foregroundStyle(Palette.caption(scheme))
+                    Text(value).font(.headline)
+                }
+                Spacer()
+                if model.busy && state.issue == .selectLine {
+                    ProgressView().accessibilityLabel("Chargement de la ligne")
+                } else {
+                    Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(accent)
+                }
+            }.padding(.vertical, size.height < 640 ? 10 : 14).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 
